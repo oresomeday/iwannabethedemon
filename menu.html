@@ -1,0 +1,1690 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>I WANNA BE THE DEMON</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #000;
+    font-family: monospace;
+}
+#menuCanvas {
+    display: block;
+    position: absolute;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+}
+</style>
+</head>
+<body>
+<canvas id="menuCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('menuCanvas');
+const ctx = canvas.getContext('2d');
+
+const GAME_WIDTH = 800;
+const GAME_HEIGHT = 600;
+let canvasScale = 1;
+let offsetX = 0, offsetY = 0;
+let dpr = 1;
+
+function resize() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const scaleX = w / GAME_WIDTH;
+    const scaleY = h / GAME_HEIGHT;
+    canvasScale = Math.min(scaleX, scaleY);
+    canvas.width = GAME_WIDTH * dpr;
+    canvas.height = GAME_HEIGHT * dpr;
+    const displayW = Math.floor(GAME_WIDTH * canvasScale);
+    const displayH = Math.floor(GAME_HEIGHT * canvasScale);
+    canvas.style.width = displayW + 'px';
+    canvas.style.height = displayH + 'px';
+    offsetX = Math.floor((w - displayW) / 2);
+    offsetY = Math.floor((h - displayH) / 2);
+    canvas.style.left = offsetX + 'px';
+    canvas.style.top = offsetY + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// コースデータ
+const COURSES = [
+    { id: 1, name: 'INFERNO PLAINS', subtitle: '地獄の平原', color: '#ff4400', x: 80, y: 500 },
+    { id: 2, name: 'DEMON TOWER', subtitle: '悪魔の塔', color: '#aa00ff', x: 180, y: 420 },
+    { id: 3, name: 'BLOOD CAVERN', subtitle: '血の洞窟', color: '#cc0000', x: 300, y: 480 },
+    { id: 4, name: 'SHADOW REALM', subtitle: '影の領域', color: '#6644aa', x: 420, y: 400 },
+    { id: 5, name: 'CHAOS FACTORY', subtitle: '混沌の工場', color: '#ff6600', x: 540, y: 460 },
+    { id: 6, name: 'FROZEN HELL', subtitle: '凍てつく地獄', color: '#00aaff', x: 660, y: 380 },
+    { id: 7, name: 'VOID ABYSS', subtitle: '虚無の深淵', color: '#8844aa', x: 600, y: 280 },
+    { id: 8, name: 'DRAGON NEST', subtitle: 'ドラゴンの巣', color: '#ff0066', x: 450, y: 220 },
+    { id: 9, name: 'DEMON KING CASTLE', subtitle: '魔王城', color: '#ffaa00', x: 280, y: 160 },
+    { id: 10, name: 'FINAL JUDGEMENT', subtitle: '最終審判', color: '#ffffff', x: 130, y: 100 }
+];
+
+const STORAGE_KEY = 'iwtbd_collection';
+
+function loadData() {
+    try {
+        const d = localStorage.getItem(STORAGE_KEY);
+        return d ? JSON.parse(d) : createDefaultData();
+    } catch(e) { return createDefaultData(); }
+}
+
+function createDefaultData() {
+    const data = { courses: {} };
+    COURSES.forEach(c => {
+        data.courses[c.id] = { cleared: false, deaths: 0, bestDeaths: null, rank: null };
+    });
+    return data;
+}
+
+// パーティクルシステム
+let fireParticles = [];
+let sparkParticles = [];
+let smokeParticles = [];
+let lightningParticles = [];
+let meteorParticles = [];
+let footprintParticles = [];
+let portalParticles = [];
+let explosionParticles = [];
+
+// 背景オブジェクト
+let backgroundRocks = [];
+let lavaPools = [];
+let deadTrees = [];
+let floatingIslands = [];
+let demonEyes = [];
+let skulls = [];
+let chains = [];
+
+// 月の状態
+let moonPhase = 0;
+let moonGlow = 0;
+
+function initBackground() {
+    backgroundRocks = [];
+    lavaPools = [];
+    deadTrees = [];
+    floatingIslands = [];
+    demonEyes = [];
+    skulls = [];
+    chains = [];
+    
+    // 岩
+    for (let i = 0; i < 50; i++) {
+        backgroundRocks.push({
+            x: Math.random() * GAME_WIDTH,
+            y: Math.random() * GAME_HEIGHT,
+            size: 10 + Math.random() * 35,
+            shade: 0.2 + Math.random() * 0.3,
+            type: Math.random() > 0.7 ? 'sharp' : 'round'
+        });
+    }
+    
+    // 溶岩池
+    lavaPools.push({ x: 30, y: 530, w: 100, h: 35, intensity: 1.2 });
+    lavaPools.push({ x: 700, y: 500, w: 80, h: 30, intensity: 1 });
+    lavaPools.push({ x: 320, y: 540, w: 120, h: 40, intensity: 1.5 });
+    lavaPools.push({ x: 550, y: 520, w: 90, h: 32, intensity: 1.1 });
+    lavaPools.push({ x: 180, y: 550, w: 70, h: 25, intensity: 0.8 });
+    
+    // 枯れ木
+    deadTrees.push({ x: 20, y: 380, h: 100, branches: 4 });
+    deadTrees.push({ x: 760, y: 300, h: 120, branches: 5 });
+    deadTrees.push({ x: 500, y: 170, h: 80, branches: 3 });
+    deadTrees.push({ x: 150, y: 280, h: 70, branches: 3 });
+    deadTrees.push({ x: 680, y: 180, h: 90, branches: 4 });
+    
+    // 浮遊島
+    floatingIslands.push({ x: 720, y: 120, w: 60, h: 25, speed: 0.02 });
+    floatingIslands.push({ x: 50, y: 200, w: 50, h: 20, speed: 0.025 });
+    floatingIslands.push({ x: 400, y: 80, w: 70, h: 28, speed: 0.018 });
+    
+    // 悪魔の目（背景）
+    for (let i = 0; i < 8; i++) {
+        demonEyes.push({
+            x: Math.random() * GAME_WIDTH,
+            y: Math.random() * 300 + 50,
+            size: 8 + Math.random() * 15,
+            blinkTimer: Math.random() * 300,
+            blinkDur: 0,
+            lookX: 0,
+            lookY: 0
+        });
+    }
+    
+    // 骸骨
+    skulls.push({ x: 60, y: 480, size: 20, rot: -0.2 });
+    skulls.push({ x: 740, y: 450, size: 18, rot: 0.3 });
+    skulls.push({ x: 380, y: 510, size: 22, rot: 0.1 });
+    skulls.push({ x: 200, y: 530, size: 16, rot: -0.1 });
+    
+    // 鎖
+    chains.push({ x: 100, y: 0, length: 150, swing: 0 });
+    chains.push({ x: 700, y: 0, length: 180, swing: Math.PI });
+    chains.push({ x: 400, y: 0, length: 120, swing: Math.PI/2 });
+}
+initBackground();
+
+// デーモンプレイヤー
+const demon = {
+    x: COURSES[0].x,
+    y: COURSES[0].y,
+    targetX: COURSES[0].x,
+    targetY: COURSES[0].y,
+    facing: 1,
+    runFrame: 0,
+    wingFrame: 0,
+    bounceY: 0,
+    lastX: COURSES[0].x,
+    lastY: COURSES[0].y,
+    trail: []
+};
+
+// 状態
+let state = 'title';
+let frame = 0;
+let transitionProgress = 0;
+let selectedCourse = 0;
+let titleAlpha = 1;
+let menuAlpha = 0;
+let shakeAmount = 0;
+let infoBoxAlpha = 0;
+let selectionBurst = 0;
+let lastSelectedCourse = 0;
+
+function spawnFire(x, y, scale = 1, color = null) {
+    fireParticles.push({
+        x: x + (Math.random() - 0.5) * 20 * scale,
+        y: y,
+        vx: (Math.random() - 0.5) * 2 * scale,
+        vy: -Math.random() * 4 - 2,
+        size: (Math.random() * 6 + 3) * scale,
+        life: 50 + Math.random() * 30,
+        maxLife: 80,
+        color: color || (Math.random() > 0.5 ? '#ff6600' : '#ffaa00')
+    });
+}
+
+function spawnSmoke(x, y) {
+    smokeParticles.push({
+        x, y,
+        vx: (Math.random() - 0.5) * 0.5,
+        vy: -Math.random() * 1 - 0.5,
+        size: Math.random() * 15 + 10,
+        life: 80 + Math.random() * 40,
+        maxLife: 120
+    });
+}
+
+function spawnSparkle(x, y, color, count = 3) {
+    for (let i = 0; i < count; i++) {
+        sparkParticles.push({
+            x, y,
+            vx: (Math.random() - 0.5) * 6,
+            vy: (Math.random() - 0.5) * 6,
+            size: Math.random() * 4 + 1,
+            life: 25 + Math.random() * 20,
+            color
+        });
+    }
+}
+
+function spawnLightning(x1, y1, x2, y2) {
+    const segments = [];
+    const steps = 8;
+    let px = x1, py = y1;
+    for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const nx = x1 + (x2 - x1) * t + (Math.random() - 0.5) * 50;
+        const ny = y1 + (y2 - y1) * t + (Math.random() - 0.5) * 25;
+        segments.push({ x1: px, y1: py, x2: nx, y2: ny });
+        px = nx; py = ny;
+    }
+    lightningParticles.push({ segments, life: 8, maxLife: 8 });
+}
+
+function spawnMeteor() {
+    meteorParticles.push({
+        x: Math.random() * GAME_WIDTH + 200,
+        y: -50,
+        vx: -3 - Math.random() * 2,
+        vy: 4 + Math.random() * 2,
+        size: 3 + Math.random() * 4,
+        life: 100,
+        trail: []
+    });
+}
+
+function spawnExplosion(x, y, color, count = 30) {
+    for (let i = 0; i < count; i++) {
+        const angle = (i / count) * Math.PI * 2;
+        const speed = 3 + Math.random() * 5;
+        explosionParticles.push({
+            x, y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            size: 2 + Math.random() * 4,
+            life: 30 + Math.random() * 20,
+            color
+        });
+    }
+}
+
+function spawnFootprint(x, y) {
+    footprintParticles.push({
+        x, y,
+        life: 60,
+        size: 8
+    });
+}
+
+function spawnPortalParticle(x, y, color) {
+    const angle = Math.random() * Math.PI * 2;
+    const dist = Math.random() * 25;
+    portalParticles.push({
+        x: x + Math.cos(angle) * dist,
+        y: y + Math.sin(angle) * dist,
+        angle,
+        dist,
+        speed: 0.05 + Math.random() * 0.03,
+        size: 2 + Math.random() * 2,
+        life: 40 + Math.random() * 20,
+        color
+    });
+}
+
+// 大きいデーモン（タイトル用）
+function drawBigDemon(x, y, scale, t) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    
+    const bobY = Math.sin(t * 0.05) * 10;
+    const wingBob = Math.sin(t * 0.1) * 18;
+    const breathe = Math.sin(t * 0.03) * 0.06 + 1;
+    
+    // 後ろの光（より派手に）
+    for (let i = 3; i >= 0; i--) {
+        const glow = ctx.createRadialGradient(0, bobY, 0, 0, bobY, 100 + i * 20);
+        glow.addColorStop(0, `rgba(255,0,100,${0.3 - i * 0.05})`);
+        glow.addColorStop(0.5, `rgba(170,0,255,${0.15 - i * 0.03})`);
+        glow.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, bobY, 100 + i * 20, 0, Math.PI * 2);
+        ctx.fill();
+    }
+    
+    // エネルギーリング
+    ctx.strokeStyle = `rgba(255,0,255,${0.3 + Math.sin(t * 0.1) * 0.2})`;
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 3; i++) {
+        const ringSize = 60 + i * 25 + Math.sin(t * 0.05 + i) * 10;
+        ctx.beginPath();
+        ctx.arc(0, bobY, ringSize, 0, Math.PI * 2);
+        ctx.stroke();
+    }
+    
+    // 翼（より詳細に）
+    ctx.fillStyle = '#330044';
+    ctx.beginPath();
+    ctx.moveTo(-20, bobY);
+    ctx.quadraticCurveTo(-50, bobY - 30 - wingBob, -80, bobY - 20 - wingBob);
+    ctx.quadraticCurveTo(-100, bobY + 10 - wingBob, -110, bobY + 30 - wingBob);
+    ctx.quadraticCurveTo(-80, bobY + 15, -60, bobY + 35);
+    ctx.quadraticCurveTo(-40, bobY + 25, -20, bobY + 20);
+    ctx.closePath();
+    ctx.fill();
+    
+    ctx.beginPath();
+    ctx.moveTo(20, bobY);
+    ctx.quadraticCurveTo(50, bobY - 30 - wingBob, 80, bobY - 20 - wingBob);
+    ctx.quadraticCurveTo(100, bobY + 10 - wingBob, 110, bobY + 30 - wingBob);
+    ctx.quadraticCurveTo(80, bobY + 15, 60, bobY + 35);
+    ctx.quadraticCurveTo(40, bobY + 25, 20, bobY + 20);
+    ctx.closePath();
+    ctx.fill();
+    
+    // 翼の骨と膜
+    ctx.strokeStyle = '#550077';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 4; i++) {
+        const boneAngle = -0.3 - i * 0.25;
+        ctx.beginPath();
+        ctx.moveTo(-20, bobY);
+        ctx.quadraticCurveTo(
+            -50 - i * 15, bobY - 20 - wingBob + i * 10,
+            -70 - i * 10, bobY + 10 - wingBob + i * 8
+        );
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(20, bobY);
+        ctx.quadraticCurveTo(
+            50 + i * 15, bobY - 20 - wingBob + i * 10,
+            70 + i * 10, bobY + 10 - wingBob + i * 8
+        );
+        ctx.stroke();
+    }
+    
+    ctx.save();
+    ctx.scale(breathe, breathe);
+    
+    // 尻尾
+    const tailWave = Math.sin(t * 0.08) * 12;
+    ctx.fillStyle = '#8800aa';
+    ctx.beginPath();
+    ctx.moveTo(-12, 42 + bobY);
+    ctx.quadraticCurveTo(-35, 55 + bobY + tailWave, -55, 50 + bobY + tailWave);
+    ctx.quadraticCurveTo(-70, 45 + bobY + tailWave, -75, 38 + bobY + tailWave);
+    ctx.quadraticCurveTo(-60, 48 + bobY + tailWave, -12, 38 + bobY);
+    ctx.closePath();
+    ctx.fill();
+    
+    ctx.fillStyle = '#ff0000';
+    ctx.shadowColor = '#ff0000';
+    ctx.shadowBlur = 10;
+    ctx.beginPath();
+    ctx.moveTo(-75, 38 + bobY + tailWave);
+    ctx.lineTo(-92, 26 + bobY + tailWave);
+    ctx.lineTo(-85, 38 + bobY + tailWave);
+    ctx.lineTo(-92, 50 + bobY + tailWave);
+    ctx.closePath();
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    
+    // 足
+    const legMove = Math.sin(t * 0.1) * 4;
+    ctx.fillStyle = '#550077';
+    ctx.fillRect(-26 + legMove, 48 + bobY, 16, 26);
+    ctx.fillRect(10 - legMove, 48 + bobY, 16, 26);
+    ctx.fillStyle = '#ff4400';
+    ctx.shadowColor = '#ff4400';
+    ctx.shadowBlur = 8;
+    ctx.fillRect(-26 + legMove, 68 + bobY, 16, 8);
+    ctx.fillRect(10 - legMove, 68 + bobY, 16, 8);
+    ctx.shadowBlur = 0;
+    
+    // 体
+    ctx.fillStyle = '#8800aa';
+    ctx.beginPath();
+    ctx.ellipse(0, 28 + bobY, 36, 32, 0, 0, Math.PI * 2);
+    ctx.fill();
+    
+    const bodyGrad = ctx.createRadialGradient(-8, 18 + bobY, 0, 0, 25 + bobY, 30);
+    bodyGrad.addColorStop(0, '#cc44ff');
+    bodyGrad.addColorStop(0.5, '#aa22cc');
+    bodyGrad.addColorStop(1, '#8800aa');
+    ctx.fillStyle = bodyGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, 22 + bobY, 26, 22, 0, 0, Math.PI * 2);
+    ctx.fill();
+    
+    // 頭
+    ctx.fillStyle = '#8800aa';
+    ctx.beginPath();
+    ctx.ellipse(0, -12 + bobY, 32, 28, 0, 0, Math.PI * 2);
+    ctx.fill();
+    
+    const headGrad = ctx.createRadialGradient(-5, -18 + bobY, 0, 0, -12 + bobY, 25);
+    headGrad.addColorStop(0, '#cc44ff');
+    headGrad.addColorStop(0.5, '#aa22cc');
+    headGrad.addColorStop(1, '#8800aa');
+    ctx.fillStyle = headGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, -16 + bobY, 24, 20, 0, 0, Math.PI * 2);
+    ctx.fill();
+    
+    // 角
+    const hornGrad = ctx.createLinearGradient(0, -30 + bobY, 0, -70 + bobY);
+    hornGrad.addColorStop(0, '#ffaa00');
+    hornGrad.addColorStop(0.5, '#ffcc00');
+    hornGrad.addColorStop(1, '#ffee88');
+    ctx.fillStyle = hornGrad;
+    ctx.beginPath();
+    ctx.moveTo(-20, -28 + bobY);
+    ctx.quadraticCurveTo(-38, -55 + bobY, -28, -72 + bobY);
+    ctx.quadraticCurveTo(-32, -55 + bobY, -14, -32 + bobY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(20, -28 + bobY);
+    ctx.quadraticCurveTo(38, -55 + bobY, 28, -72 + bobY);
+    ctx.quadraticCurveTo(32, -55 + bobY, 14, -32 + bobY);
+    ctx.closePath();
+    ctx.fill();
+    
+    // 目（より派手に）
+    const eyeGlow = Math.sin(t * 0.12) * 0.3 + 0.7;
+    ctx.fillStyle = '#220000';
+    ctx.beginPath();
+    ctx.ellipse(-12, -12 + bobY, 10, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(12, -12 + bobY, 10, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    
+    ctx.fillStyle = `rgba(255,0,0,${eyeGlow})`;
+    ctx.shadowColor = '#ff0000';
+    ctx.shadowBlur = 25;
+    ctx.beginPath();
+    ctx.ellipse(-12, -12 + bobY, 8, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(12, -12 + bobY, 8, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    
+    ctx.fillStyle = '#ffff00';
+    ctx.shadowColor = '#ffff00';
+    ctx.shadowBlur = 10;
+    ctx.beginPath();
+    ctx.ellipse(-12, -12 + bobY, 3, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(12, -12 + bobY, 3, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    
+    // 笑顔
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.moveTo(-14, 2 + bobY);
+    ctx.quadraticCurveTo(0, 12 + bobY, 14, 2 + bobY);
+    ctx.quadraticCurveTo(0, 8 + bobY, -14, 2 + bobY);
+    ctx.fill();
+    
+    // 牙
+    ctx.beginPath();
+    ctx.moveTo(-10, 2 + bobY);
+    ctx.lineTo(-8, 10 + bobY);
+    ctx.lineTo(-6, 2 + bobY);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(10, 2 + bobY);
+    ctx.lineTo(8, 10 + bobY);
+    ctx.lineTo(6, 2 + bobY);
+    ctx.fill();
+    
+    ctx.restore();
+    ctx.restore();
+}
+
+// 小さいデーモン
+function drawMapDemon(x, y, facing, runFrame, wingFrame, bounce) {
+    ctx.save();
+    ctx.translate(x, y + bounce);
+    ctx.scale(facing, 1);
+    
+    const bobY = Math.sin(runFrame * 0.3) * 2;
+    const wingBob = Math.sin(wingFrame) * 3;
+    
+    // オーラ
+    ctx.fillStyle = 'rgba(170,0,255,0.2)';
+    ctx.beginPath();
+    ctx.arc(0, 0, 25 + Math.sin(frame * 0.1) * 3, 0, Math.PI * 2);
+    ctx.fill();
+    
+    // 影
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.beginPath();
+    ctx.ellipse(0, 20 - bounce, 16, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    
+    // 翼
+    ctx.fillStyle = '#550077';
+    ctx.beginPath();
+    ctx.moveTo(-7, bobY);
+    ctx.lineTo(-20, -8 + bobY - wingBob);
+    ctx.lineTo(-10, 5 + bobY);
+    ctx.closePath();
+    ctx.fill();
+    
+    // 尻尾
+    ctx.fillStyle = '#8800aa';
+    ctx.beginPath();
+    ctx.moveTo(-7, 6 + bobY);
+    ctx.quadraticCurveTo(-18, 4 + bobY + Math.sin(runFrame * 0.2) * 3, -24, 2 + bobY);
+    ctx.quadraticCurveTo(-18, 8 + bobY, -7, 8 + bobY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#ff0000';
+    ctx.beginPath();
+    ctx.moveTo(-24, 2 + bobY);
+    ctx.lineTo(-30, -2 + bobY);
+    ctx.lineTo(-27, 2 + bobY);
+    ctx.lineTo(-30, 6 + bobY);
+    ctx.closePath();
+    ctx.fill();
+    
+    // 足
+    const legOff = Math.floor(runFrame) % 2 === 0 ? 3 : 0;
+    ctx.fillStyle = '#550077';
+    ctx.fillRect(-6 - legOff, 10 + bobY, 6, 10);
+    ctx.fillRect(2 + legOff, 10 + bobY, 6, 10);
+    ctx.fillStyle = '#ff4400';
+    ctx.fillRect(-6 - legOff, 16 + bobY, 6, 4);
+    ctx.fillRect(2 + legOff, 16 + bobY, 6, 4);
+    
+    // 体
+    ctx.fillStyle = '#8800aa';
+    ctx.beginPath();
+    ctx.ellipse(0, 4 + bobY, 12, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#aa22cc';
+    ctx.beginPath();
+    ctx.ellipse(0, 2 + bobY, 8, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    
+    // 頭
+    ctx.fillStyle = '#8800aa';
+    ctx.beginPath();
+    ctx.ellipse(0, -9 + bobY, 12, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#aa22cc';
+    ctx.beginPath();
+    ctx.ellipse(0, -11 + bobY, 9, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    
+    // 角
+    ctx.fillStyle = '#ffcc00';
+    ctx.beginPath();
+    ctx.moveTo(-6, -16 + bobY);
+    ctx.lineTo(-10, -28 + bobY);
+    ctx.lineTo(-3, -18 + bobY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(6, -16 + bobY);
+    ctx.lineTo(10, -28 + bobY);
+    ctx.lineTo(3, -18 + bobY);
+    ctx.closePath();
+    ctx.fill();
+    
+    // 目
+    ctx.fillStyle = '#ff0000';
+    ctx.shadowColor = '#ff0000';
+    ctx.shadowBlur = 8;
+    ctx.fillRect(2, -12 + bobY, 5, 4);
+    ctx.fillRect(8, -12 + bobY, 5, 4);
+    ctx.shadowBlur = 0;
+    
+    // 笑顔
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(5, -7 + bobY, 2, 1);
+    ctx.fillRect(9, -7 + bobY, 2, 1);
+    
+    ctx.restore();
+}
+
+// 道を描画
+function drawPath(x1, y1, x2, y2, cleared, t) {
+    const midX = (x1 + x2) / 2 + Math.sin(x1 * 0.1) * 20;
+    const midY = (y1 + y2) / 2 + Math.cos(y1 * 0.1) * 20;
+    
+    // グロー
+    if (cleared) {
+        ctx.strokeStyle = 'rgba(255,100,0,0.4)';
+        ctx.lineWidth = 16;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.quadraticCurveTo(midX, midY, x2, y2);
+        ctx.stroke();
+    }
+    
+    // メインの道
+    ctx.strokeStyle = cleared ? '#ff6600' : '#3a1818';
+    ctx.lineWidth = cleared ? 8 : 5;
+    ctx.setLineDash(cleared ? [] : [10, 10]);
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.quadraticCurveTo(midX, midY, x2, y2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    
+    // クリア済みの道に流れるパーティクル
+    if (cleared && t % 15 === 0) {
+        const pathT = Math.random();
+        const px = x1 + (midX - x1) * pathT * 2 * (pathT < 0.5 ? 1 : 0) + 
+                   (pathT >= 0.5 ? midX + (x2 - midX) * (pathT - 0.5) * 2 : 0);
+        const py = y1 + (midY - y1) * pathT * 2 * (pathT < 0.5 ? 1 : 0) + 
+                   (pathT >= 0.5 ? midY + (y2 - midY) * (pathT - 0.5) * 2 : 0);
+        spawnSparkle(px, py, '#ff8800', 1);
+    }
+}
+
+// コースノード
+function drawCourseNode(course, index, isSelected, isUnlocked, isCleared, t) {
+    const { x, y, color } = course;
+    
+    // 選択時のエフェクト
+    if (isSelected && isUnlocked) {
+        // パルス波
+        for (let i = 0; i < 3; i++) {
+            const pulseSize = 40 + i * 15 + Math.sin(t * 0.1 - i * 0.5) * 8;
+            ctx.strokeStyle = `${color}${Math.floor((0.4 - i * 0.1) * 255).toString(16).padStart(2, '0')}`;
+            ctx.lineWidth = 3 - i * 0.5;
+            ctx.beginPath();
+            ctx.arc(x, y, pulseSize, 0, Math.PI * 2);
+            ctx.stroke();
+        }
+        
+        // 輝き
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 40;
+        ctx.fillStyle = color + '30';
+        ctx.beginPath();
+        ctx.arc(x, y, 45, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        
+        // キラキラ
+        if (t % 6 === 0) {
+            spawnSparkle(x + (Math.random() - 0.5) * 50, y + (Math.random() - 0.5) * 50, color, 2);
+        }
+        
+        // ポータルパーティクル
+        if (t % 3 === 0) {
+            spawnPortalParticle(x, y, color);
+        }
+    }
+    
+    // 土台
+    ctx.fillStyle = '#1a0a0a';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 8, 32, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    
+    // メインノード
+    const nodeGrad = ctx.createRadialGradient(x - 8, y - 8, 0, x, y, 28);
+    if (isUnlocked) {
+        if (isCleared) {
+            nodeGrad.addColorStop(0, '#ffdd66');
+            nodeGrad.addColorStop(0.4, color);
+            nodeGrad.addColorStop(1, '#331100');
+        } else {
+            nodeGrad.addColorStop(0, lightenColor(color, 30));
+            nodeGrad.addColorStop(0.5, color);
+            nodeGrad.addColorStop(1, '#1a0a15');
+        }
+    } else {
+        nodeGrad.addColorStop(0, '#444');
+        nodeGrad.addColorStop(1, '#111');
+    }
+    
+    ctx.fillStyle = nodeGrad;
+    ctx.beginPath();
+    ctx.arc(x, y, 26, 0, Math.PI * 2);
+    ctx.fill();
+    
+    // 縁
+    ctx.strokeStyle = isUnlocked ? color : '#444';
+    ctx.lineWidth = isSelected ? 5 : 3;
+    ctx.beginPath();
+    ctx.arc(x, y, 26, 0, Math.PI * 2);
+    ctx.stroke();
+    
+    // 内側の光
+    if (isUnlocked && !isCleared) {
+        ctx.fillStyle = 'rgba(255,255,255,0.1)';
+        ctx.beginPath();
+        ctx.arc(x - 5, y - 5, 12, 0, Math.PI * 2);
+        ctx.fill();
+    }
+    
+    // コース番号
+    ctx.fillStyle = isUnlocked ? '#fff' : '#555';
+    ctx.font = 'bold 20px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = '#000';
+    ctx.shadowBlur = 4;
+    ctx.fillText(index + 1, x, y + 2);
+    ctx.shadowBlur = 0;
+    
+    // クリアマーク
+    if (isCleared) {
+        ctx.fillStyle = '#00ff88';
+        ctx.shadowColor = '#00ff88';
+        ctx.shadowBlur = 10;
+        ctx.font = 'bold 16px monospace';
+        ctx.fillText('✓', x + 22, y - 18);
+        ctx.shadowBlur = 0;
+    }
+    
+    // ロック
+    if (!isUnlocked) {
+        ctx.fillStyle = '#666';
+        ctx.font = '18px monospace';
+        ctx.fillText('🔒', x, y + 38);
+    }
+    
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+}
+
+function lightenColor(color, percent) {
+    const num = parseInt(color.replace('#', ''), 16);
+    const amt = Math.round(2.55 * percent);
+    const R = Math.min(255, (num >> 16) + amt);
+    const G = Math.min(255, ((num >> 8) & 0x00FF) + amt);
+    const B = Math.min(255, (num & 0x0000FF) + amt);
+    return '#' + (0x1000000 + R * 0x10000 + G * 0x100 + B).toString(16).slice(1);
+}
+
+// 枯れ木
+function drawDeadTree(tree, t) {
+    const { x, y, h, branches } = tree;
+    const sway = Math.sin(t * 0.02 + x) * 2;
+    
+    ctx.fillStyle = '#1a0a0a';
+    ctx.beginPath();
+    ctx.moveTo(x - 8, y);
+    ctx.lineTo(x - 5 + sway, y - h);
+    ctx.lineTo(x + 5 + sway, y - h);
+    ctx.lineTo(x + 8, y);
+    ctx.closePath();
+    ctx.fill();
+    
+    ctx.strokeStyle = '#1a0a0a';
+    ctx.lineWidth = 4;
+    for (let i = 0; i < branches; i++) {
+        const by = y - h * (0.3 + i * 0.18);
+        const dir = i % 2 === 0 ? 1 : -1;
+        const len = 15 + Math.random() * 10;
+        ctx.beginPath();
+        ctx.moveTo(x + sway * (by / h), by);
+        ctx.lineTo(x + dir * len + sway * (by / h), by - 10 - Math.random() * 10);
+        ctx.stroke();
+    }
+}
+
+// 溶岩池
+function drawLavaPool(pool, t) {
+    const { x, y, w, h, intensity } = pool;
+    
+    // グロー
+    const glow = ctx.createRadialGradient(x + w/2, y, 0, x + w/2, y, w * 1.2);
+    glow.addColorStop(0, `rgba(255,80,0,${0.4 * intensity})`);
+    glow.addColorStop(0.5, `rgba(255,40,0,${0.2 * intensity})`);
+    glow.addColorStop(1, 'rgba(255,0,0,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(x - w/2, y - h * 2, w * 2, h * 4);
+    
+    // 本体
+    const lavaGrad = ctx.createRadialGradient(x + w/2, y, 0, x + w/2, y, w/2);
+    lavaGrad.addColorStop(0, '#ffaa00');
+    lavaGrad.addColorStop(0.5, '#ff6600');
+    lavaGrad.addColorStop(1, '#cc2200');
+    ctx.fillStyle = lavaGrad;
+    ctx.beginPath();
+    ctx.ellipse(x + w/2, y, w/2, h/2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    
+    // バブル
+    for (let i = 0; i < 3; i++) {
+        const bx = x + w * (0.2 + i * 0.3) + Math.sin(t * 0.1 + i * 2) * w * 0.1;
+        const by = y - Math.abs(Math.sin(t * 0.12 + i)) * 8;
+        const bs = 2 + Math.sin(t * 0.15 + i) * 1.5;
+        ctx.fillStyle = '#ffcc00';
+        ctx.beginPath();
+        ctx.arc(bx, by, bs, 0, Math.PI * 2);
+        ctx.fill();
+    }
+    
+    // パーティクル
+    if (frame % Math.floor(10 / intensity) === 0) {
+        spawnFire(x + Math.random() * w, y - 5, 0.7 * intensity);
+        if (Math.random() > 0.7) {
+            spawnSmoke(x + Math.random() * w, y - 10);
+        }
+    }
+}
+
+// 浮遊島
+function drawFloatingIsland(island, t) {
+    const { x, w, h, speed } = island;
+    const floatY = island.y + Math.sin(t * speed) * 8;
+    
+    ctx.fillStyle = '#2a1515';
+    ctx.beginPath();
+    ctx.ellipse(x, floatY + h/2, w/2, h/2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    
+    ctx.fillStyle = '#3a2020';
+    ctx.fillRect(x - w/2, floatY, w, h/2);
+    
+    // 上部の草
+    ctx.fillStyle = '#1a3010';
+    ctx.beginPath();
+    ctx.ellipse(x, floatY, w/2 - 2, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    
+    // 下の岩
+    ctx.fillStyle = '#1a0a0a';
+    ctx.beginPath();
+    ctx.moveTo(x - 5, floatY + h);
+    ctx.lineTo(x, floatY + h + 15);
+    ctx.lineTo(x + 5, floatY + h);
+    ctx.closePath();
+    ctx.fill();
+}
+
+// 悪魔の目
+function drawDemonEye(eye, t, demonX, demonY) {
+    if (eye.blinkDur > 0) {
+        eye.blinkDur--;
+        return;
+    }
+    
+    eye.blinkTimer--;
+    if (eye.blinkTimer <= 0) {
+        eye.blinkDur = 8;
+        eye.blinkTimer = 150 + Math.random() * 200;
+    }
+    
+    // 目がデーモンを追う
+    const dx = demonX - eye.x;
+    const dy = demonY - eye.y;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    eye.lookX += ((dx / dist) * 3 - eye.lookX) * 0.05;
+    eye.lookY += ((dy / dist) * 2 - eye.lookY) * 0.05;
+    
+    // 目の白
+    ctx.fillStyle = 'rgba(30,0,0,0.6)';
+    ctx.beginPath();
+    ctx.ellipse(eye.x, eye.y, eye.size, eye.size * 0.7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    
+    // 赤い部分
+    ctx.fillStyle = 'rgba(255,0,0,0.5)';
+    ctx.shadowColor = '#ff0000';
+    ctx.shadowBlur = 15;
+    ctx.beginPath();
+    ctx.ellipse(eye.x, eye.y, eye.size * 0.8, eye.size * 0.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    
+    // 瞳
+    ctx.fillStyle = 'rgba(255,255,0,0.7)';
+    ctx.beginPath();
+    ctx.ellipse(eye.x + eye.lookX, eye.y + eye.lookY, eye.size * 0.3, eye.size * 0.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+}
+
+// 骸骨
+function drawSkull(skull, t) {
+    const { x, y, size, rot } = skull;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot + Math.sin(t * 0.03 + x) * 0.05);
+    ctx.scale(size / 20, size / 20);
+    
+    ctx.fillStyle = '#d4c4a4';
+    // 頭蓋骨
+    ctx.beginPath();
+    ctx.arc(0, -5, 12, 0, Math.PI * 2);
+    ctx.fill();
+    // 顎
+    ctx.beginPath();
+    ctx.arc(0, 5, 8, 0, Math.PI);
+    ctx.fill();
+    // 目
+    ctx.fillStyle = '#000';
+    ctx.beginPath();
+    ctx.arc(-4, -6, 3, 0, Math.PI * 2);
+    ctx.arc(4, -6, 3, 0, Math.PI * 2);
+    ctx.fill();
+    // 鼻
+    ctx.beginPath();
+    ctx.moveTo(0, -2);
+    ctx.lineTo(-2, 2);
+    ctx.lineTo(2, 2);
+    ctx.closePath();
+    ctx.fill();
+    
+    ctx.restore();
+}
+
+// 鎖
+function drawChain(chain, t) {
+    const { x, length, swing } = chain;
+    const swingAmt = Math.sin(t * 0.03 + swing) * 20;
+    
+    ctx.strokeStyle = '#4a4a4a';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.quadraticCurveTo(x + swingAmt, length / 2, x + swingAmt * 0.5, length);
+    ctx.stroke();
+    
+    // チェーンリンク
+    for (let i = 0; i < length; i += 15) {
+        const linkX = x + swingAmt * (i / length);
+        const linkY = i;
+        ctx.strokeStyle = '#5a5a5a';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(linkX, linkY, 4, 6, 0, 0, Math.PI * 2);
+        ctx.stroke();
+    }
+}
+
+// 月
+function drawMoon(t) {
+    moonPhase = (moonPhase + 0.0001) % 1;
+    moonGlow = 0.6 + Math.sin(t * 0.02) * 0.2;
+    
+    const mx = 680;
+    const my = 60;
+    const mr = 35;
+    
+    // グロー
+    for (let i = 4; i >= 0; i--) {
+        ctx.fillStyle = `rgba(255,50,50,${0.05 - i * 0.008})`;
+        ctx.beginPath();
+        ctx.arc(mx, my, mr + i * 15, 0, Math.PI * 2);
+        ctx.fill();
+    }
+    
+    // 月本体
+    ctx.fillStyle = '#cc4444';
+    ctx.shadowColor = '#ff0000';
+    ctx.shadowBlur = 30;
+    ctx.beginPath();
+    ctx.arc(mx, my, mr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    
+    // クレーター
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.beginPath();
+    ctx.arc(mx - 10, my - 8, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(mx + 12, my + 5, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(mx - 5, my + 12, 5, 0, Math.PI * 2);
+    ctx.fill();
+    
+    // 邪悪な顔
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.beginPath();
+    ctx.arc(mx - 8, my - 2, 4, 0, Math.PI * 2);
+    ctx.arc(mx + 8, my - 2, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(mx, my + 8, 10, 0.2, Math.PI - 0.2);
+    ctx.stroke();
+}
+
+function drawTitle() {
+    const t = frame;
+    
+    // 背景
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, GAME_HEIGHT);
+    bgGrad.addColorStop(0, '#1a0025');
+    bgGrad.addColorStop(0.3, '#0a0015');
+    bgGrad.addColorStop(0.7, '#150008');
+    bgGrad.addColorStop(1, '#000');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+    
+    // 流れる星
+    for (let i = 0; i < 60; i++) {
+        const px = (Math.sin(t * 0.005 + i * 0.7) * 0.5 + 0.5) * GAME_WIDTH;
+        const py = (Math.cos(t * 0.004 + i * 0.5) * 0.5 + 0.5) * GAME_HEIGHT;
+        const alpha = 0.1 + Math.sin(t * 0.03 + i) * 0.08;
+        const size = 1.5 + Math.sin(t * 0.02 + i * 2) * 1;
+        ctx.fillStyle = `rgba(170,0,255,${alpha})`;
+        ctx.beginPath();
+        ctx.arc(px, py, size, 0, Math.PI * 2);
+        ctx.fill();
+    }
+    
+    // メテオ
+    if (Math.random() < 0.02) {
+        spawnMeteor();
+    }
+    
+    for (let i = meteorParticles.length - 1; i >= 0; i--) {
+        const m = meteorParticles[i];
+        m.x += m.vx;
+        m.y += m.vy;
+        m.life--;
+        m.trail.push({ x: m.x, y: m.y });
+        if (m.trail.length > 15) m.trail.shift();
+        
+        // 軌跡
+        for (let j = 0; j < m.trail.length; j++) {
+            const tp = m.trail[j];
+            ctx.fillStyle = `rgba(255,${150 + j * 5},0,${j / m.trail.length * 0.8})`;
+            ctx.beginPath();
+            ctx.arc(tp.x, tp.y, m.size * (j / m.trail.length), 0, Math.PI * 2);
+            ctx.fill();
+        }
+        
+        ctx.fillStyle = '#ffff88';
+        ctx.shadowColor = '#ffaa00';
+        ctx.shadowBlur = 15;
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, m.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        
+        if (m.life <= 0 || m.y > GAME_HEIGHT) {
+            meteorParticles.splice(i, 1);
+        }
+    }
+    
+    // 炎
+    if (t % 2 === 0) {
+        spawnFire(60, GAME_HEIGHT, 1.2);
+        spawnFire(GAME_WIDTH - 60, GAME_HEIGHT, 1.2);
+        if (t % 4 === 0) {
+            spawnFire(120, GAME_HEIGHT, 0.8);
+            spawnFire(GAME_WIDTH - 120, GAME_HEIGHT, 0.8);
+        }
+    }
+    
+    for (let i = fireParticles.length - 1; i >= 0; i--) {
+        const p = fireParticles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.02;
+        p.life--;
+        p.size *= 0.98;
+        ctx.globalAlpha = p.life / p.maxLife;
+        ctx.fillStyle = p.color;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        if (p.life <= 0) fireParticles.splice(i, 1);
+    }
+    ctx.globalAlpha = 1;
+    
+    // 稲妻
+    if (Math.random() < 0.02) {
+        spawnLightning(Math.random() * GAME_WIDTH, 0, Math.random() * GAME_WIDTH, GAME_HEIGHT * 0.4);
+        shakeAmount = 3;
+    }
+    
+    for (let i = lightningParticles.length - 1; i >= 0; i--) {
+        const l = lightningParticles[i];
+        ctx.strokeStyle = `rgba(170,0,255,${l.life / l.maxLife})`;
+        ctx.shadowColor = '#aa00ff';
+        ctx.shadowBlur = 20;
+        ctx.lineWidth = 3;
+        for (const seg of l.segments) {
+            ctx.beginPath();
+            ctx.moveTo(seg.x1, seg.y1);
+            ctx.lineTo(seg.x2, seg.y2);
+            ctx.stroke();
+        }
+        // 分岐
+        if (l.life === l.maxLife - 1) {
+            for (const seg of l.segments) {
+                if (Math.random() > 0.7) {
+                    ctx.beginPath();
+                    ctx.moveTo(seg.x2, seg.y2);
+                    ctx.lineTo(seg.x2 + (Math.random() - 0.5) * 40, seg.y2 + Math.random() * 30);
+                    ctx.stroke();
+                }
+            }
+        }
+        ctx.shadowBlur = 0;
+        l.life--;
+        if (l.life <= 0) lightningParticles.splice(i, 1);
+    }
+    
+    // シェイク
+    if (shakeAmount > 0) {
+        ctx.save();
+        ctx.translate((Math.random() - 0.5) * shakeAmount, (Math.random() - 0.5) * shakeAmount);
+        shakeAmount *= 0.9;
+    }
+    
+    // デーモン
+    drawBigDemon(GAME_WIDTH / 2, GAME_HEIGHT * 0.55, 1.5, t);
+    
+    if (shakeAmount > 0) ctx.restore();
+    
+    // タイトル
+    ctx.save();
+    ctx.translate(GAME_WIDTH / 2, GAME_HEIGHT * 0.14);
+    ctx.rotate(Math.sin(t * 0.008) * 0.02);
+    
+    // 影
+    ctx.fillStyle = '#000';
+    ctx.font = 'bold 50px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('I WANNA BE THE', 4, 4);
+    
+    // メインテキスト
+    const titleGrad = ctx.createLinearGradient(-200, -30, 200, 30);
+    titleGrad.addColorStop(0, '#ff00ff');
+    titleGrad.addColorStop(0.3, '#ffaaff');
+    titleGrad.addColorStop(0.5, '#ffffff');
+    titleGrad.addColorStop(0.7, '#ffaaff');
+    titleGrad.addColorStop(1, '#ff00ff');
+    ctx.fillStyle = titleGrad;
+    ctx.shadowColor = '#ff00ff';
+    ctx.shadowBlur = 30;
+    ctx.fillText('I WANNA BE THE', 0, 0);
+    
+    // DEMON
+    ctx.font = 'bold 75px monospace';
+    const demonGrad = ctx.createLinearGradient(-160, 20, 160, 80);
+    demonGrad.addColorStop(0, '#ff2200');
+    demonGrad.addColorStop(0.2, '#ffcc00');
+    demonGrad.addColorStop(0.4, '#ff6600');
+    demonGrad.addColorStop(0.6, '#ffcc00');
+    demonGrad.addColorStop(0.8, '#ff6600');
+    demonGrad.addColorStop(1, '#ff2200');
+    ctx.fillStyle = demonGrad;
+    ctx.shadowColor = '#ff6600';
+    ctx.shadowBlur = 50;
+    ctx.fillText('DEMON', 0, 70);
+    ctx.shadowBlur = 0;
+    
+    ctx.restore();
+    
+    // Press to Start
+    const startAlpha = Math.sin(t * 0.08) * 0.5 + 0.5;
+    ctx.fillStyle = `rgba(255,255,255,${startAlpha})`;
+    ctx.shadowColor = '#fff';
+    ctx.shadowBlur = 20 * startAlpha;
+    ctx.font = 'bold 20px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('PRESS ANY KEY OR TAP TO START', GAME_WIDTH / 2, GAME_HEIGHT * 0.88);
+    ctx.shadowBlur = 0;
+    
+    ctx.fillStyle = '#444';
+    ctx.font = '11px monospace';
+    ctx.fillText('© 2024 DEMON GAMES', GAME_WIDTH / 2, GAME_HEIGHT - 15);
+    ctx.textAlign = 'left';
+}
+
+function drawMenu() {
+    const t = frame;
+    const data = loadData();
+    
+    // 背景
+    const bgGrad = ctx.createRadialGradient(GAME_WIDTH/2, GAME_HEIGHT/2, 0, GAME_WIDTH/2, GAME_HEIGHT/2, GAME_WIDTH);
+    bgGrad.addColorStop(0, '#150010');
+    bgGrad.addColorStop(0.5, '#0a0008');
+    bgGrad.addColorStop(1, '#050005');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+    
+    // 月
+    drawMoon(t);
+    
+    // 背景の岩
+    for (const rock of backgroundRocks) {
+        if (rock.type === 'sharp') {
+            ctx.fillStyle = `rgba(30,15,15,${rock.shade})`;
+            ctx.beginPath();
+            ctx.moveTo(rock.x, rock.y + rock.size);
+            ctx.lineTo(rock.x - rock.size * 0.6, rock.y + rock.size);
+            ctx.lineTo(rock.x, rock.y - rock.size * 0.3);
+            ctx.lineTo(rock.x + rock.size * 0.6, rock.y + rock.size);
+            ctx.closePath();
+            ctx.fill();
+        } else {
+            ctx.fillStyle = `rgba(30,15,15,${rock.shade})`;
+            ctx.beginPath();
+            ctx.arc(rock.x, rock.y, rock.size, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+    
+    // 鎖
+    for (const chain of chains) {
+        drawChain(chain, t);
+    }
+    
+    // 浮遊島
+    for (const island of floatingIslands) {
+        drawFloatingIsland(island, t);
+    }
+    
+    // 枯れ木
+    for (const tree of deadTrees) {
+        drawDeadTree(tree, t);
+    }
+    
+    // 骸骨
+    for (const skull of skulls) {
+        drawSkull(skull, t);
+    }
+    
+    // 悪魔の目
+    for (const eye of demonEyes) {
+        drawDemonEye(eye, t, demon.x, demon.y);
+    }
+    
+    // 溶岩池
+    for (const pool of lavaPools) {
+        drawLavaPool(pool, t);
+    }
+    
+    // 煙
+    for (let i = smokeParticles.length - 1; i >= 0; i--) {
+        const p = smokeParticles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.size += 0.3;
+        p.life--;
+        ctx.globalAlpha = (p.life / p.maxLife) * 0.3;
+        ctx.fillStyle = '#333';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+        if (p.life <= 0) smokeParticles.splice(i, 1);
+    }
+    ctx.globalAlpha = 1;
+    
+    // 道
+    for (let i = 0; i < COURSES.length - 1; i++) {
+        const c1 = COURSES[i];
+        const c2 = COURSES[i + 1];
+        const cleared = data.courses[c1.id] && data.courses[c1.id].cleared;
+        drawPath(c1.x, c1.y, c2.x, c2.y, cleared, t);
+    }
+    
+    // コースノード
+    for (let i = 0; i < COURSES.length; i++) {
+        const course = COURSES[i];
+        const cd = data.courses[course.id] || {};
+        const isUnlocked = i === 0 || (data.courses[COURSES[i-1].id] && data.courses[COURSES[i-1].id].cleared);
+        const isCleared = cd.cleared;
+        const isSelected = i === selectedCourse;
+        drawCourseNode(course, i, isSelected, isUnlocked, isCleared, t);
+    }
+    
+    // パーティクル
+    for (let i = fireParticles.length - 1; i >= 0; i--) {
+        const p = fireParticles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.015;
+        p.life--;
+        p.size *= 0.98;
+        ctx.globalAlpha = p.life / p.maxLife;
+        ctx.fillStyle = p.color;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        if (p.life <= 0) fireParticles.splice(i, 1);
+    }
+    
+    for (let i = sparkParticles.length - 1; i >= 0; i--) {
+        const p = sparkParticles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vx *= 0.95;
+        p.vy *= 0.95;
+        p.life--;
+        ctx.globalAlpha = p.life / 45;
+        ctx.fillStyle = p.color;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 5;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        if (p.life <= 0) sparkParticles.splice(i, 1);
+    }
+    
+    for (let i = portalParticles.length - 1; i >= 0; i--) {
+        const p = portalParticles[i];
+        p.angle += p.speed;
+        p.dist -= 0.3;
+        p.life--;
+        const px = COURSES[selectedCourse].x + Math.cos(p.angle) * p.dist;
+        const py = COURSES[selectedCourse].y + Math.sin(p.angle) * p.dist;
+        ctx.globalAlpha = p.life / 60;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(px, py, p.size, 0, Math.PI * 2);
+        ctx.fill();
+        if (p.life <= 0 || p.dist <= 0) portalParticles.splice(i, 1);
+    }
+    
+    for (let i = explosionParticles.length - 1; i >= 0; i--) {
+        const p = explosionParticles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vx *= 0.95;
+        p.vy *= 0.95;
+        p.life--;
+        ctx.globalAlpha = p.life / 50;
+        ctx.fillStyle = p.color;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * (p.life / 50), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        if (p.life <= 0) explosionParticles.splice(i, 1);
+    }
+    
+    for (let i = footprintParticles.length - 1; i >= 0; i--) {
+        const p = footprintParticles[i];
+        p.life--;
+        ctx.globalAlpha = p.life / 60 * 0.3;
+        ctx.fillStyle = '#aa00ff';
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, p.size, p.size * 0.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        if (p.life <= 0) footprintParticles.splice(i, 1);
+    }
+    ctx.globalAlpha = 1;
+    
+    // デーモン更新
+    const targetCourse = COURSES[selectedCourse];
+    const isUnlocked = selectedCourse === 0 || 
+        (data.courses[COURSES[selectedCourse-1].id] && data.courses[COURSES[selectedCourse-1].id].cleared);
+    
+    if (isUnlocked) {
+        demon.targetX = targetCourse.x;
+        demon.targetY = targetCourse.y;
+    }
+    
+    const dx = demon.targetX - demon.x;
+    const dy = demon.targetY - demon.y;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    
+    if (dist > 3) {
+        demon.x += dx * 0.1;
+        demon.y += dy * 0.1;
+        demon.runFrame += 0.35;
+        demon.facing = dx > 0 ? 1 : -1;
+        
+        // 足跡
+        if (t % 8 === 0) {
+            spawnFootprint(demon.x, demon.y + 15);
+        }
+    }
+    demon.wingFrame += 0.12;
+    demon.bounceY = Math.sin(t * 0.12) * 4;
+    
+    // 選択変更時の爆発
+    if (selectedCourse !== lastSelectedCourse) {
+        spawnExplosion(demon.x, demon.y, COURSES[selectedCourse].color, 20);
+        lastSelectedCourse = selectedCourse;
+    }
+    
+    // デーモン描画
+    drawMapDemon(demon.x, demon.y - 25, demon.facing, demon.runFrame, demon.wingFrame, demon.bounceY);
+    
+    // 情報ボックス
+    if (isUnlocked) {
+        infoBoxAlpha += (1 - infoBoxAlpha) * 0.12;
+    }
+    
+    const course = COURSES[selectedCourse];
+    const cd = data.courses[course.id] || {};
+    
+    ctx.globalAlpha = infoBoxAlpha;
+    
+    // 情報ボックス背景（より派手に）
+    const boxGrad = ctx.createLinearGradient(20, GAME_HEIGHT - 140, 20, GAME_HEIGHT - 35);
+    boxGrad.addColorStop(0, 'rgba(0,0,0,0.9)');
+    boxGrad.addColorStop(1, 'rgba(20,0,20,0.9)');
+    ctx.fillStyle = boxGrad;
+    ctx.fillRect(20, GAME_HEIGHT - 140, 320, 105);
+    
+    ctx.strokeStyle = course.color;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(20, GAME_HEIGHT - 140, 320, 105);
+    
+    // 角の装飾
+    ctx.fillStyle = course.color;
+    ctx.fillRect(20, GAME_HEIGHT - 140, 20, 3);
+    ctx.fillRect(20, GAME_HEIGHT - 140, 3, 20);
+    ctx.fillRect(320, GAME_HEIGHT - 140, 20, 3);
+    ctx.fillRect(337, GAME_HEIGHT - 140, 3, 20);
+    ctx.fillRect(20, GAME_HEIGHT - 38, 20, 3);
+    ctx.fillRect(20, GAME_HEIGHT - 55, 3, 20);
+    ctx.fillRect(320, GAME_HEIGHT - 38, 20, 3);
+    ctx.fillRect(337, GAME_HEIGHT - 55, 3, 20);
+    
+    // コース情報
+    ctx.shadowColor = course.color;
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = course.color;
+    ctx.font = 'bold 22px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`COURSE ${course.id}`, 35, GAME_HEIGHT - 108);
+    ctx.shadowBlur = 0;
+    
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 18px monospace';
+    ctx.fillText(course.name, 35, GAME_HEIGHT - 80);
+    
+    ctx.fillStyle = '#aaa';
+    ctx.font = '13px monospace';
+    ctx.fillText(course.subtitle, 35, GAME_HEIGHT - 58);
+    
+    if (cd.cleared) {
+        ctx.fillStyle = '#00ff88';
+        ctx.shadowColor = '#00ff88';
+        ctx.shadowBlur = 10;
+        ctx.font = 'bold 14px monospace';
+        ctx.fillText('✓ CLEARED', 220, GAME_HEIGHT - 108);
+        ctx.shadowBlur = 0;
+    } else if (!isUnlocked) {
+        ctx.fillStyle = '#ff4444';
+        ctx.font = 'bold 14px monospace';
+        ctx.fillText('🔒 LOCKED', 220, GAME_HEIGHT - 108);
+    }
+    
+    ctx.globalAlpha = 1;
+    
+    // ヘッダー
+    ctx.fillStyle = 'rgba(0,0,0,0.8)';
+    ctx.fillRect(0, 0, GAME_WIDTH, 55);
+    
+    // ヘッダー下線
+    const headerLineGrad = ctx.createLinearGradient(0, 55, GAME_WIDTH, 55);
+    headerLineGrad.addColorStop(0, '#ff00ff');
+    headerLineGrad.addColorStop(0.5, '#ff6600');
+    headerLineGrad.addColorStop(1, '#ff00ff');
+    ctx.strokeStyle = headerLineGrad;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, 55);
+    ctx.lineTo(GAME_WIDTH, 55);
+    ctx.stroke();
+    
+    const headerGrad = ctx.createLinearGradient(20, 0, 280, 0);
+    headerGrad.addColorStop(0, '#ff00ff');
+    headerGrad.addColorStop(0.5, '#ff66aa');
+    headerGrad.addColorStop(1, '#ff6600');
+    ctx.fillStyle = headerGrad;
+    ctx.font = 'bold 20px monospace';
+    ctx.fillText('I WANNA BE THE DEMON', 20, 35);
+    
+    // クリア数
+    let totalCleared = 0;
+    for (const c of COURSES) {
+        if (data.courses[c.id] && data.courses[c.id].cleared) totalCleared++;
+    }
+    ctx.fillStyle = '#aa00ff';
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(`CLEARED: ${totalCleared}/${COURSES.length}`, GAME_WIDTH - 20, 35);
+    
+    // 操作説明
+    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+    ctx.fillRect(360, GAME_HEIGHT - 50, GAME_WIDTH - 380, 38);
+    ctx.strokeStyle = '#555';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(360, GAME_HEIGHT - 50, GAME_WIDTH - 380, 38);
+    
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#888';
+    ctx.font = '12px monospace';
+    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    ctx.fillText(isMobile ? 'TAP TO SELECT | TAP AGAIN TO START' : '← → SELECT | ENTER/Z START | ESC BACK', 
+        GAME_WIDTH / 2 + 100, GAME_HEIGHT - 26);
+    
+    ctx.textAlign = 'left';
+}
+
+function draw() {
+    ctx.clearRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+    
+    if (state === 'title') {
+        ctx.globalAlpha = titleAlpha;
+        drawTitle();
+    } else if (state === 'transition') {
+        ctx.globalAlpha = titleAlpha;
+        drawTitle();
+        ctx.globalAlpha = menuAlpha;
+        drawMenu();
+    } else if (state === 'menu') {
+        ctx.globalAlpha = 1;
+        drawMenu();
+    }
+    
+    ctx.globalAlpha = 1;
+}
+
+function update() {
+    frame++;
+    
+    if (state === 'transition') {
+        transitionProgress += 0.025;
+        titleAlpha = Math.max(0, 1 - transitionProgress * 1.5);
+        menuAlpha = Math.min(1, transitionProgress * 1.5);
+        
+        if (transitionProgress >= 1) {
+            state = 'menu';
+            titleAlpha = 0;
+            menuAlpha = 1;
+        }
+    }
+}
+
+function startGame(courseId) {
+    window.location.href = `game${courseId}.html`;
+}
+
+function getClickedCourse(x, y) {
+    for (let i = 0; i < COURSES.length; i++) {
+        const course = COURSES[i];
+        const dx = x - course.x;
+        const dy = y - course.y;
+        if (Math.sqrt(dx*dx + dy*dy) < 35) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+function handleClick(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const x = (clientX - rect.left) / rect.width * GAME_WIDTH;
+    const y = (clientY - rect.top) / rect.height * GAME_HEIGHT;
+    
+    if (state === 'title') {
+        state = 'transition';
+        transitionProgress = 0;
+        return;
+    }
+    
+    if (state === 'menu') {
+        const data = loadData();
+        const clickedCourse = getClickedCourse(x, y);
+        
+        if (clickedCourse >= 0) {
+            const isUnlocked = clickedCourse === 0 || 
+                (data.courses[COURSES[clickedCourse-1].id] && data.courses[COURSES[clickedCourse-1].id].cleared);
+            
+            if (isUnlocked) {
+                if (selectedCourse === clickedCourse) {
+                    startGame(COURSES[clickedCourse].id);
+                } else {
+                    selectedCourse = clickedCourse;
+                }
+            }
+        }
+    }
+}
+
+canvas.addEventListener('click', e => handleClick(e.clientX, e.clientY));
+canvas.addEventListener('touchstart', e => {
+    e.preventDefault();
+    handleClick(e.touches[0].clientX, e.touches[0].clientY);
+}, { passive: false });
+
+document.addEventListener('keydown', e => {
+    if (state === 'title') {
+        state = 'transition';
+        transitionProgress = 0;
+        e.preventDefault();
+        return;
+    }
+    
+    if (state === 'menu') {
+        const data = loadData();
+        
+        if (e.code === 'ArrowRight' || e.code === 'ArrowDown') {
+            if (selectedCourse < COURSES.length - 1) {
+                const nextUnlocked = data.courses[COURSES[selectedCourse].id] && 
+                    data.courses[COURSES[selectedCourse].id].cleared;
+                if (nextUnlocked) selectedCourse++;
+            }
+            e.preventDefault();
+        } else if (e.code === 'ArrowLeft' || e.code === 'ArrowUp') {
+            selectedCourse = Math.max(0, selectedCourse - 1);
+            e.preventDefault();
+        } else if (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyZ') {
+            const isUnlocked = selectedCourse === 0 || 
+                (data.courses[COURSES[selectedCourse-1].id] && data.courses[COURSES[selectedCourse-1].id].cleared);
+            if (isUnlocked) startGame(COURSES[selectedCourse].id);
+            e.preventDefault();
+        } else if (e.code === 'Escape') {
+            state = 'title';
+            titleAlpha = 1;
+            menuAlpha = 0;
+            transitionProgress = 0;
+            fireParticles = [];
+            sparkParticles = [];
+            smokeParticles = [];
+            portalParticles = [];
+            explosionParticles = [];
+            e.preventDefault();
+        }
+    }
+});
+
+function gameLoop() {
+    update();
+    draw();
+    requestAnimationFrame(gameLoop);
+}
+
+gameLoop();
+</script>
+</body>
+</html>

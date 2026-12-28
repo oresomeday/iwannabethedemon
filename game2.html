@@ -1,0 +1,2963 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>I WANNA BE THE DEMON</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html { width: 100%; height: 100vh; height: 100dvh; }
+body {
+    position: fixed; width: 100%; height: 100vh; height: 100dvh;
+    background: #000; overflow: hidden; touch-action: none;
+    user-select: none; -webkit-user-select: none;
+    display: flex; flex-direction: column;
+}
+#gameArea {
+    flex: 1; min-height: 0; position: relative; background: #000;
+    overflow: hidden; display: flex; justify-content: center; align-items: center;
+}
+#game { image-rendering: pixelated; image-rendering: crisp-edges; background: #0a0a1a; }
+#controlsArea {
+    flex: 0 0 260px; position: relative; background: rgba(20, 20, 30, 0.95);
+    padding-top: 5px; padding-bottom: env(safe-area-inset-bottom, 0);
+}
+#controlsArea canvas { width: 100%; height: 100%; }
+#pcGuide {
+    display: none; position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%); color: #888;
+    font-family: monospace; font-size: 14px; text-align: center; line-height: 2;
+}
+@media (min-width: 800px) {
+    body { justify-content: center; align-items: center; }
+    #gameArea { flex: 1; width: 100%; height: 100%; display: flex; justify-content: center; align-items: center; }
+    #controlsArea {
+        position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
+        flex: none; height: 40px; width: auto; min-width: 600px;
+        opacity: 0.4; border-radius: 8px 8px 0 0;
+    }
+    #pcGuide { display: block; }
+}
+#optionsOverlay {
+    display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    background: rgba(0,0,0,0.9); z-index: 200; color: #fff; font-family: monospace; overflow-y: auto;
+}
+#optionsContent { max-width: 600px; margin: 20px auto; padding: 20px; }
+#optionsContent h2 { color: #aa00ff; margin-bottom: 20px; text-align: center; }
+.key-row { display: flex; justify-content: space-between; align-items: center; margin: 10px 0; padding: 10px; background: #222; border-radius: 5px; }
+.key-row label { color: #aaa; }
+.key-btn { background: #444; color: #fff; border: 2px solid #666; padding: 10px 20px; min-width: 120px; cursor: pointer; font-family: monospace; font-size: 14px; border-radius: 5px; transition: all 0.2s; }
+.key-btn:hover { background: #555; border-color: #888; }
+.key-btn.listening { background: #aa00ff; border-color: #cc44ff; animation: pulse 0.5s infinite; }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.7; } }
+.options-btn { background: #8800aa; color: #fff; border: none; padding: 15px 30px; margin: 10px; cursor: pointer; font-family: monospace; font-size: 16px; border-radius: 5px; }
+.options-btn:hover { background: #aa22cc; }
+.options-btn.reset { background: #ff4444; }
+.options-btn.reset:hover { background: #ff6666; }
+.options-btn.menu { background: #888; }
+.options-btn.menu:hover { background: #aaa; }
+#optionsButtons { text-align: center; margin-top: 30px; }
+.section-title { color: #ffcc00; margin: 30px 0 15px 0; padding-bottom: 5px; border-bottom: 1px solid #444; }
+</style>
+</head>
+<body>
+<div id="gameArea"><canvas id="game"></canvas></div>
+<div id="controlsArea">
+    <canvas id="touchCanvas"></canvas>
+    <div id="pcGuide">← → : Move | Z / Space / ↑ : Jump | X / Shift : Dash | R : Restart | ESC : Options</div>
+</div>
+<div id="optionsOverlay">
+    <div id="optionsContent">
+        <h2>⚙ KEY CONFIGURATION ⚙</h2>
+        <div class="section-title">MOVEMENT</div>
+        <div class="key-row"><label>Move Left</label><button class="key-btn" data-action="left">ArrowLeft</button></div>
+        <div class="key-row"><label>Move Right</label><button class="key-btn" data-action="right">ArrowRight</button></div>
+        <div class="section-title">ACTIONS</div>
+        <div class="key-row"><label>Jump</label><button class="key-btn" data-action="jump">Space</button></div>
+        <div class="key-row"><label>Dash</label><button class="key-btn" data-action="dash">KeyX</button></div>
+        <div class="section-title">SYSTEM</div>
+        <div class="key-row"><label>Restart Stage</label><button class="key-btn" data-action="restart">KeyR</button></div>
+        <div id="optionsButtons">
+            <button class="options-btn reset" onclick="resetKeyBindings()">Reset to Default</button>
+            <button class="options-btn" onclick="closeOptions()">Save & Close</button>
+            <button class="options-btn menu" onclick="returnToMenu()">Return to Menu</button>
+            <button class="options-btn menu" onclick="backToMainMenu()">Back to Main Menu</button>
+        </div>
+    </div>
+</div>
+
+<script>
+// ============================================
+// ゲーム基本設定
+// ============================================
+const GAME_ID = (() => {
+    const pathname = window.location.pathname;
+    const filename = pathname.split('/').pop();
+    const id = filename.replace(/\.[^/.]+$/, '');
+    return id || 'iwbtd2';
+})();
+const MENU_URL = 'menu.html';
+const COLLECTION_STORAGE_KEY = 'gameCollection_data';
+
+function loadCollectionData() {
+    const data = localStorage.getItem(COLLECTION_STORAGE_KEY);
+    if (data) { try { return JSON.parse(data); } catch(e) { return null; } }
+    return null;
+}
+
+function saveToCollection(totalDeaths, bestDeaths, cleared) {
+    let data = loadCollectionData();
+    if (!data) data = { games: {}, totalStats: { gamesCleared: 0, totalDeaths: 0 } };
+    if (!data.games[GAME_ID]) data.games[GAME_ID] = { cleared: false, totalDeaths: 0, bestDeaths: null, rank: null, lastPlayed: null };
+    const gameData = data.games[GAME_ID];
+    gameData.cleared = cleared || gameData.cleared;
+    gameData.totalDeaths = totalDeaths;
+    gameData.lastPlayed = new Date().toISOString();
+    if (cleared && (gameData.bestDeaths === null || bestDeaths < gameData.bestDeaths)) {
+        gameData.bestDeaths = bestDeaths;
+        gameData.rank = getRank(bestDeaths).name;
+    }
+    let gamesCleared = 0, allDeaths = 0;
+    for (const gid in data.games) {
+        if (data.games[gid].cleared) gamesCleared++;
+        allDeaths += data.games[gid].totalDeaths || 0;
+    }
+    data.totalStats.gamesCleared = gamesCleared;
+    data.totalStats.totalDeaths = allDeaths;
+    localStorage.setItem(COLLECTION_STORAGE_KEY, JSON.stringify(data));
+}
+
+function backToMainMenu() {
+    saveToCollection(saveData.totalDeaths, saveData.bestDeaths[TOTAL_STAGES - 1] || Infinity, saveData.clearedStages.includes(TOTAL_STAGES - 1));
+    window.location.href = MENU_URL;
+}
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const touchCanvas = document.getElementById('touchCanvas');
+const touchCtx = touchCanvas.getContext('2d');
+const gameArea = document.getElementById('gameArea');
+const controlsArea = document.getElementById('controlsArea');
+const optionsOverlay = document.getElementById('optionsOverlay');
+
+const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+const GAME_SPEED = isMobile ? 0.75 : 1.0;
+let gameSpeedAccum = 0;
+
+const GAME_WIDTH = 800;
+const GAME_HEIGHT = 600;
+let scaleX = 1, scaleY = 1, dpr = 1;
+
+function resizeCanvas() {
+    const areaW = gameArea.clientWidth, areaH = gameArea.clientHeight;
+    if (isMobile) {
+        dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        canvas.width = areaW * dpr; canvas.height = areaH * dpr;
+        canvas.style.width = areaW + 'px'; canvas.style.height = areaH + 'px';
+        scaleX = (areaW * dpr) / GAME_WIDTH; scaleY = (areaH * dpr) / GAME_HEIGHT;
+    } else {
+        const baseScale = Math.min(areaW / GAME_WIDTH, areaH / GAME_HEIGHT);
+        const displayScale = Math.min(baseScale, 1.5);
+        const displayW = Math.floor(GAME_WIDTH * displayScale);
+        const displayH = Math.floor(GAME_HEIGHT * displayScale);
+        canvas.width = GAME_WIDTH * 1.5; canvas.height = GAME_HEIGHT * 1.5;
+        canvas.style.width = displayW + 'px'; canvas.style.height = displayH + 'px';
+        scaleX = 1.5; scaleY = 1.5; dpr = 1;
+    }
+    const ctrlW = controlsArea.clientWidth, ctrlH = controlsArea.clientHeight;
+    const ctrlDpr = isMobile ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+    touchCanvas.width = ctrlW * ctrlDpr; touchCanvas.height = ctrlH * ctrlDpr;
+    touchCanvas.style.width = ctrlW + 'px'; touchCanvas.style.height = ctrlH + 'px';
+    updateButtonPositions();
+}
+
+let resizeTimeout;
+window.addEventListener('resize', () => { clearTimeout(resizeTimeout); resizeTimeout = setTimeout(resizeCanvas, 50); });
+
+// ============================================
+// セーブデータ
+// ============================================
+let saveData = { clearedStages: [], bestDeaths: {}, totalDeaths: 0, currentStage: 0 };
+
+function loadSaveData() {
+    const s = localStorage.getItem(`${GAME_ID}_savedata`);
+    if (s) { try { saveData = { ...saveData, ...JSON.parse(s) }; } catch(e) {} }
+}
+
+function saveSaveData() {
+    localStorage.setItem(`${GAME_ID}_savedata`, JSON.stringify(saveData));
+    const allCleared = saveData.clearedStages.length >= TOTAL_STAGES;
+    saveToCollection(saveData.totalDeaths, Math.min(...Object.values(saveData.bestDeaths).filter(v => v !== undefined), Infinity), allCleared);
+}
+
+// ============================================
+// キーバインド
+// ============================================
+const defaultKeyBindings = { left:'ArrowLeft', right:'ArrowRight', jump:'Space', dash:'KeyX', restart:'KeyR' };
+let keyBindings = { ...defaultKeyBindings };
+
+function loadKeyBindings() {
+    const s = localStorage.getItem('gameCollection_keybindings');
+    if (s) { try { keyBindings = { ...defaultKeyBindings, ...JSON.parse(s) }; } catch(e) { keyBindings = { ...defaultKeyBindings }; } }
+    updateKeyButtons();
+}
+function saveKeyBindings() { localStorage.setItem('gameCollection_keybindings', JSON.stringify(keyBindings)); }
+function resetKeyBindings() { keyBindings = { ...defaultKeyBindings }; saveKeyBindings(); updateKeyButtons(); }
+function updateKeyButtons() {
+    document.querySelectorAll('.key-btn').forEach(btn => {
+        const a = btn.dataset.action; if (keyBindings[a]) btn.textContent = formatKeyName(keyBindings[a]);
+    });
+}
+function formatKeyName(c) { return c.replace('Key','').replace('Arrow','').replace('Shift','Shift ').replace('Left','L').replace('Right','R'); }
+
+let listeningButton = null, previousGameState = 'title';
+
+function openOptions() { optionsOverlay.style.display = 'block'; previousGameState = gameState; gameState = 'options'; }
+function closeOptions() { optionsOverlay.style.display = 'none'; gameState = previousGameState; saveKeyBindings(); }
+function returnToMenu() { optionsOverlay.style.display = 'none'; gameState = 'title'; currentLevel = 0; stageSelectPage = 0; selectedStage = 0; }
+
+document.querySelectorAll('.key-btn').forEach(btn => {
+    btn.addEventListener('click', function() {
+        if (listeningButton) listeningButton.classList.remove('listening');
+        listeningButton = this; this.classList.add('listening'); this.textContent = 'Press a key...';
+    });
+});
+document.addEventListener('keydown', function(e) {
+    if (listeningButton) {
+        e.preventDefault(); keyBindings[listeningButton.dataset.action] = e.code;
+        listeningButton.textContent = formatKeyName(e.code);
+        listeningButton.classList.remove('listening'); listeningButton = null;
+    }
+});
+
+// ============================================
+// タッチ操作
+// ============================================
+const touchState = { stick:{ active:false, id:null, x:0, y:0, dx:0, dy:0 }, jump:false, dash:false };
+const stickConfig = { x:100, y:0, baseRadius:65, stickRadius:40, maxDist:50 };
+const buttonConfig = { jump:{ x:0, y:0, radius:52, label:'JUMP', color:'#aa00ff' }, dash:{ x:0, y:0, radius:42, label:'DASH', color:'#ff6600' } };
+let touchButtonPositions = { jump: {x:0,y:0}, dash: {x:0,y:0}, stick: {x:0,y:0} };
+
+function updateButtonPositions() {
+    const ctrlW = controlsArea.clientWidth, ctrlH = controlsArea.clientHeight;
+    const ctrlDpr = isMobile ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+    const centerY = ctrlH * 0.35;
+    touchButtonPositions.stick.x = Math.max(100, Math.min(130, ctrlW * 0.18));
+    touchButtonPositions.stick.y = centerY;
+    touchButtonPositions.jump.x = ctrlW - 75; touchButtonPositions.jump.y = centerY;
+    touchButtonPositions.dash.x = ctrlW - 165; touchButtonPositions.dash.y = centerY - 15;
+    stickConfig.x = touchButtonPositions.stick.x * ctrlDpr; stickConfig.y = touchButtonPositions.stick.y * ctrlDpr;
+    stickConfig.baseRadius = 70 * ctrlDpr; stickConfig.stickRadius = 45 * ctrlDpr; stickConfig.maxDist = 55 * ctrlDpr;
+    buttonConfig.jump.x = touchButtonPositions.jump.x * ctrlDpr; buttonConfig.jump.y = touchButtonPositions.jump.y * ctrlDpr; buttonConfig.jump.radius = 55 * ctrlDpr;
+    buttonConfig.dash.x = touchButtonPositions.dash.x * ctrlDpr; buttonConfig.dash.y = touchButtonPositions.dash.y * ctrlDpr; buttonConfig.dash.radius = 45 * ctrlDpr;
+}
+
+function handleTouchStart(e) {
+    e.preventDefault(); const rect = touchCanvas.getBoundingClientRect();
+    for (let t of e.changedTouches) {
+        const x = t.clientX - rect.left, y = t.clientY - rect.top;
+        const stickDist = Math.sqrt((x-touchButtonPositions.stick.x)**2+(y-touchButtonPositions.stick.y)**2);
+        if (stickDist < 90 && !touchState.stick.active) { touchState.stick.active = true; touchState.stick.id = t.identifier; updateStickDelta(x, y); }
+        if (Math.sqrt((x-touchButtonPositions.jump.x)**2+(y-touchButtonPositions.jump.y)**2) < 65) touchState.jump = true;
+        if (Math.sqrt((x-touchButtonPositions.dash.x)**2+(y-touchButtonPositions.dash.y)**2) < 55) touchState.dash = true;
+    }
+}
+function handleTouchMove(e) {
+    e.preventDefault(); const rect = touchCanvas.getBoundingClientRect();
+    for (let t of e.changedTouches) { if (t.identifier === touchState.stick.id) updateStickDelta(t.clientX - rect.left, t.clientY - rect.top); }
+}
+function handleTouchEnd(e) {
+    e.preventDefault();
+    for (let t of e.changedTouches) { if (t.identifier === touchState.stick.id) { touchState.stick.active = false; touchState.stick.id = null; touchState.stick.dx = 0; touchState.stick.dy = 0; } }
+    if (e.touches.length === 0) { touchState.jump = false; touchState.dash = false; }
+    else {
+        const rect = touchCanvas.getBoundingClientRect();
+        let jumpStillPressed = false, dashStillPressed = false;
+        for (let t of e.touches) {
+            const x = t.clientX - rect.left, y = t.clientY - rect.top;
+            if (Math.sqrt((x-touchButtonPositions.jump.x)**2+(y-touchButtonPositions.jump.y)**2) < 65) jumpStillPressed = true;
+            if (Math.sqrt((x-touchButtonPositions.dash.x)**2+(y-touchButtonPositions.dash.y)**2) < 55) dashStillPressed = true;
+        }
+        touchState.jump = jumpStillPressed; touchState.dash = dashStillPressed;
+    }
+}
+function updateStickDelta(x, y) {
+    let dx = x - touchButtonPositions.stick.x, dy = y - touchButtonPositions.stick.y;
+    const d = Math.sqrt(dx*dx + dy*dy), maxDist = 55;
+    if (d > maxDist) { dx = (dx / d) * maxDist; dy = (dy / d) * maxDist; }
+    touchState.stick.dx = dx / maxDist; touchState.stick.dy = dy / maxDist;
+}
+
+touchCanvas.addEventListener('touchstart', handleTouchStart, {passive:false});
+touchCanvas.addEventListener('touchmove', handleTouchMove, {passive:false});
+touchCanvas.addEventListener('touchend', handleTouchEnd, {passive:false});
+touchCanvas.addEventListener('touchcancel', handleTouchEnd, {passive:false});
+
+function drawTouchControls() {
+    const ctrlDpr = isMobile ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+    touchCtx.clearRect(0, 0, touchCanvas.width, touchCanvas.height);
+    if (!isMobile) return;
+    const g = touchCtx.createRadialGradient(stickConfig.x, stickConfig.y, 0, stickConfig.x, stickConfig.y, stickConfig.baseRadius);
+    g.addColorStop(0, '#333'); g.addColorStop(0.7, '#222'); g.addColorStop(1, '#111');
+    touchCtx.beginPath(); touchCtx.arc(stickConfig.x, stickConfig.y, stickConfig.baseRadius, 0, Math.PI*2);
+    touchCtx.fillStyle = g; touchCtx.fill(); touchCtx.strokeStyle = '#444'; touchCtx.lineWidth = 3 * ctrlDpr; touchCtx.stroke();
+    const kx = stickConfig.x + touchState.stick.dx * stickConfig.maxDist, ky = stickConfig.y + touchState.stick.dy * stickConfig.maxDist;
+    touchCtx.beginPath(); touchCtx.arc(kx + 2*ctrlDpr, ky + 2*ctrlDpr, stickConfig.stickRadius, 0, Math.PI*2);
+    touchCtx.fillStyle = 'rgba(0,0,0,0.4)'; touchCtx.fill();
+    const kg = touchCtx.createRadialGradient(kx - 10*ctrlDpr, ky - 10*ctrlDpr, 0, kx, ky, stickConfig.stickRadius);
+    kg.addColorStop(0, '#888'); kg.addColorStop(0.5, '#666'); kg.addColorStop(1, '#444');
+    touchCtx.beginPath(); touchCtx.arc(kx, ky, stickConfig.stickRadius, 0, Math.PI*2);
+    touchCtx.fillStyle = kg; touchCtx.fill(); touchCtx.strokeStyle = touchState.stick.active ? '#aaa' : '#555'; touchCtx.lineWidth = 3 * ctrlDpr; touchCtx.stroke();
+    drawTouchButton(buttonConfig.jump, touchState.jump, ctrlDpr);
+    drawTouchButton(buttonConfig.dash, touchState.dash, ctrlDpr);
+}
+
+function drawTouchButton(cfg, pressed, dpr) {
+    const {x, y, radius: r, label, color} = cfg;
+    touchCtx.beginPath(); touchCtx.arc(x + 2*dpr, y + 2*dpr, r, 0, Math.PI*2);
+    touchCtx.fillStyle = 'rgba(0,0,0,0.4)'; touchCtx.fill();
+    const g = touchCtx.createRadialGradient(x - r/3, y - r/3, 0, x, y, r);
+    if (pressed) { g.addColorStop(0, color); g.addColorStop(1, '#222'); }
+    else { g.addColorStop(0, lightenColor(color, 40)); g.addColorStop(0.7, color); g.addColorStop(1, darkenColor(color, 40)); }
+    touchCtx.beginPath(); touchCtx.arc(x, y, r, 0, Math.PI*2);
+    touchCtx.fillStyle = g; touchCtx.fill(); touchCtx.strokeStyle = pressed ? '#fff' : '#666'; touchCtx.lineWidth = 3 * dpr; touchCtx.stroke();
+    touchCtx.fillStyle = pressed ? '#fff' : '#ddd'; touchCtx.font = `bold ${15 * dpr}px monospace`;
+    touchCtx.textAlign = 'center'; touchCtx.textBaseline = 'middle'; touchCtx.fillText(label, x, y);
+}
+
+function lightenColor(c,p){const n=parseInt(c.replace('#',''),16),a=Math.round(2.55*p);return '#'+(0x1000000+Math.min(255,(n>>16)+a)*0x10000+Math.min(255,((n>>8)&0xFF)+a)*0x100+Math.min(255,(n&0xFF)+a)).toString(16).slice(1);}
+function darkenColor(c,p){const n=parseInt(c.replace('#',''),16),a=Math.round(2.55*p);return '#'+(0x1000000+Math.max(0,(n>>16)-a)*0x10000+Math.max(0,((n>>8)&0xFF)-a)*0x100+Math.max(0,(n&0xFF)-a)).toString(16).slice(1);}
+
+// ============================================
+// ゲーム状態
+// ============================================
+let gameState = 'title';
+let deathCount = 0, currentLevel = 0, screenShake = 0, deathTimer = 0, clearTimer = 0;
+let gameTime = 0, slowMotion = 1, flashEffect = 0, stageSelectPage = 0, selectedStage = 0;
+const STAGES_PER_PAGE = 10, TOTAL_STAGES = 20;
+
+let particles = [], bloodParticles = [], sparkParticles = [], textParticles = [], trailParticles = [], backgroundStars = [];
+let activeTraps = [], activeProjectiles = [], movingPlatforms = [];
+
+function initStars() {
+    backgroundStars = [];
+    for (let i = 0; i < 80; i++) {
+        backgroundStars.push({
+            x: Math.random() * GAME_WIDTH, y: Math.random() * GAME_HEIGHT,
+            size: Math.random() * 2 + 0.5, speed: Math.random() * 0.3 + 0.1,
+            twinkle: Math.random() * Math.PI * 2,
+            color: Math.random() > 0.7 ? '#ff00ff' : (Math.random() > 0.5 ? '#aa00ff' : '#ffffff')
+        });
+    }
+}
+initStars();
+
+// ============================================
+// プレイヤー
+// ============================================
+const player = {
+    x:50, y:500, w:20, h:24, vx:0, vy:0, speed: isMobile ? 6 : 4.5, jumpForce:-10,
+    onGround:false, dead:false, facing:1, doubleJump:true, jumpHeld:false,
+    dashCooldown:0, dashing:false, dashTime:0, invincible:0, runFrame:0, wingFrame:0,
+    onIce: false, inSlowZone: false, inSpeedZone: false, inDarkZone: false
+};
+
+const keys = {};
+let keysPressed = {}, prevTouchJump = false, prevTouchDash = false;
+
+// ============================================
+// 新しいトラップタイプ定義
+// ============================================
+const TRAP_TYPES = {
+    // 基本スパイク
+    SPIKE_UP: 'spike_up',
+    SPIKE_DOWN: 'spike_down',
+    SPIKE_LEFT: 'spike_left',
+    SPIKE_RIGHT: 'spike_right',
+    
+    // 新トラップ - NORMAL
+    BLINK_PLATFORM: 'blink_platform',     // 点滅する床
+    ICE_FLOOR: 'ice_floor',               // 滑る床
+    PENDULUM: 'pendulum',                 // 振り子
+    PORTAL: 'portal',                     // テレポーター
+    
+    // 新トラップ - HARD
+    REFLECT_BALL: 'reflect_ball',         // 反射弾
+    ROTATING_PLATFORM: 'rotating_platform', // 回転する床
+    ELECTRIC_FENCE: 'electric_fence',     // 電気フェンス
+    MAGNET_ZONE: 'magnet_zone',           // 磁石ゾーン
+    TIME_BOMB: 'time_bomb',               // 時限爆弾
+    WAVE_ATTACK: 'wave_attack',           // 波動攻撃
+    DARK_ZONE: 'dark_zone',               // 暗闘ゾーン
+    SPIKE_BALL: 'spike_ball',             // トゲ玉
+    
+    // 新トラップ - EXTREME
+    HOMING_MISSILE: 'homing_missile',     // ミサイル追尾
+    RISING_LAVA: 'rising_lava',           // 上昇する溶岩
+    ROTATING_WALL: 'rotating_wall',       // 回転する壁
+    SLOW_ZONE: 'slow_zone',               // スローゾーン
+    SPEED_ZONE: 'speed_zone',             // スピードゾーン
+    METEOR_SHOWER: 'meteor_shower',       // 流星群
+    SHADOW_CLONE: 'shadow_clone',         // 分身（遅延して追従）
+    LASER_TURRET: 'laser_turret',         // 旋回レーザー
+    DISAPPEAR_SPIKE: 'disappear_spike',   // 消えるスパイク
+    GRAVITY_WELL: 'gravity_well',         // 重力井戸
+};
+
+// ============================================
+// ステージデータ生成
+// ============================================
+function createLevels() {
+    const levels = [];
+    
+    // ========== NORMAL MODE (Stage 1-4) ==========
+    
+    // Stage 1: チュートリアル - 点滅床
+    levels.push({
+        name: "BLINKING LIGHTS",
+        mode: "NORMAL",
+        spawnX: 50, spawnY: 520,
+        platforms: [
+            { x:0, y:560, w:150, h:40, type:'stone' },
+            { x:700, y:400, w:100, h:40, type:'hell' },
+        ],
+        traps: [
+            { type: TRAP_TYPES.BLINK_PLATFORM, x: 200, y: 500, w: 80, h: 16, onTime: 90, offTime: 60, offset: 0 },
+            { type: TRAP_TYPES.BLINK_PLATFORM, x: 350, y: 450, w: 80, h: 16, onTime: 90, offTime: 60, offset: 30 },
+            { type: TRAP_TYPES.BLINK_PLATFORM, x: 500, y: 400, w: 80, h: 16, onTime: 90, offTime: 60, offset: 60 },
+            { type: TRAP_TYPES.SPIKE_UP, x: 150, y: 544, w: 550, h: 16 },
+        ],
+        exitX: 730, exitY: 360,
+        messages: ["Platforms blink! Time your jumps!"]
+    });
+    
+    // Stage 2: 氷の床
+    levels.push({
+        name: "SLIPPERY SLOPE",
+        mode: "NORMAL",
+        spawnX: 50, spawnY: 520,
+        platforms: [
+            { x:0, y:560, w:100, h:40, type:'stone' },
+            { x:250, y:500, w:150, h:16, type:'stone' },
+            { x:500, y:440, w:150, h:16, type:'stone' },
+            { x:700, y:380, w:100, h:40, type:'hell' },
+        ],
+        traps: [
+            { type: TRAP_TYPES.ICE_FLOOR, x: 100, y: 544, w: 150, h: 16 },
+            { type: TRAP_TYPES.ICE_FLOOR, x: 400, y: 484, w: 100, h: 16 },
+            { type: TRAP_TYPES.ICE_FLOOR, x: 650, y: 424, w: 50, h: 16 },
+            { type: TRAP_TYPES.SPIKE_UP, x: 250, y: 544, w: 100, h: 16 },
+            { type: TRAP_TYPES.SPIKE_UP, x: 500, y: 544, w: 200, h: 16 },
+        ],
+        exitX: 730, exitY: 340,
+        messages: ["Ice is slippery! Control carefully!"]
+    });
+    
+    // Stage 3: 振り子
+    levels.push({
+        name: "PENDULUM PANIC",
+        mode: "NORMAL",
+        spawnX: 50, spawnY: 520,
+        platforms: [
+            { x:0, y:560, w:120, h:40, type:'stone' },
+            { x:200, y:520, w:80, h:16, type:'stone' },
+            { x:380, y:480, w:80, h:16, type:'stone' },
+            { x:560, y:440, w:80, h:16, type:'stone' },
+            { x:700, y:350, w:100, h:40, type:'hell' },
+        ],
+        traps: [
+            { type: TRAP_TYPES.PENDULUM, x: 280, y: 150, length: 180, speed: 0.03, radius: 25 },
+            { type: TRAP_TYPES.PENDULUM, x: 480, y: 150, length: 200, speed: 0.025, radius: 30 },
+            { type: TRAP_TYPES.SPIKE_UP, x: 120, y: 544, w: 580, h: 16 },
+        ],
+        exitX: 730, exitY: 310,
+        messages: ["Dodge the swinging pendulums!"]
+    });
+    
+    // Stage 4: テレポーター
+    levels.push({
+        name: "PORTAL MAZE",
+        mode: "NORMAL",
+        spawnX: 50, spawnY: 520,
+        platforms: [
+            { x:0, y:560, w:120, h:40, type:'stone' },
+            { x:200, y:400, w:100, h:16, type:'stone' },
+            { x:500, y:300, w:100, h:16, type:'stone' },
+            { x:680, y:200, w:120, h:40, type:'hell' },
+        ],
+        traps: [
+            { type: TRAP_TYPES.PORTAL, x: 100, y: 500, destX: 220, destY: 360, color: '#00ffff' },
+            { type: TRAP_TYPES.PORTAL, x: 280, y: 360, destX: 520, destY: 260, color: '#ff00ff' },
+            { type: TRAP_TYPES.SPIKE_UP, x: 120, y: 544, w: 580, h: 16 },
+            { type: TRAP_TYPES.SPIKE_UP, x: 350, y: 384, w: 100, h: 16 },
+        ],
+        exitX: 720, exitY: 160,
+        messages: ["Use portals to teleport!"]
+    });
+    
+    // ========== HARD MODE (Stage 5-12) ==========
+    
+    // Stage 5: 反射弾
+    levels.push({
+        name: "BOUNCE CHAOS",
+        mode: "HARD",
+        spawnX: 50, spawnY: 520,
+        platforms: [
+            { x:0, y:560, w:100, h:40, type:'stone' },
+            { x:200, y:480, w:80, h:16, type:'stone' },
+            { x:400, y:400, w:80, h:16, type:'stone' },
+            { x:600, y:320, w:80, h:16, type:'stone' },
+            { x:700, y:240, w:100, h:40, type:'hell' },
+        ],
+        traps: [
+            { type: TRAP_TYPES.REFLECT_BALL, x: 750, y: 500, vx: -4, vy: -3, radius: 12, bounces: 8 },
+            { type: TRAP_TYPES.REFLECT_BALL, x: 750, y: 300, vx: -5, vy: 2, radius: 10, bounces: 6 },
+            { type: TRAP_TYPES.SPIKE_UP, x: 100, y: 544, w: 600, h: 16 },
+        ],
+        exitX: 730, exitY: 200,
+        messages: ["HARD MODE! Bouncing balls everywhere!"]
+    });
+    
+    // Stage 6: 回転する床
+    levels.push({
+        name: "SPINNING PLATFORMS",
+        mode: "HARD",
+        spawnX: 50, spawnY: 520,
+        platforms: [
+            { x:0, y:560, w:100, h:40, type:'stone' },
+            { x:680, y:300, w:120, h:40, type:'hell' },
+        ],
+        traps: [
+            { type: TRAP_TYPES.ROTATING_PLATFORM, x: 200, y: 480, length: 100, speed: 0.02, platformW: 60, platformH: 12 },
+            { type: TRAP_TYPES.ROTATING_PLATFORM, x: 400, y: 380, length: 80, speed: -0.025, platformW: 50, platformH: 12 },
+            { type: TRAP_TYPES.ROTATING_PLATFORM, x: 550, y: 300, length: 70, speed: 0.03, platformW: 50, platformH: 12 },
+            { type: TRAP_TYPES.SPIKE_UP, x: 100, y: 544, w: 580, h: 16 },
+        ],
+        exitX: 720, exitY: 260,
+        messages: ["Platforms rotate! Jump wisely!"]
+    });
+    
+    // Stage 7: 電気フェンス
+    levels.push({
+        name: "ELECTRIC AVENUE",
+        mode: "HARD",
+        spawnX: 50, spawnY: 520,
+        platforms: [
+            { x:0, y:560, w:100, h:40, type:'stone' },
+            { x:180, y:500, w:80, h:16, type:'stone' },
+            { x:340, y:440, w:80, h:16, type:'stone' },
+            { x:500, y:380, w:80, h:16, type:'stone' },
+            { x:660, y:320, w:140, h:40, type:'hell' },
+        ],
+        traps: [
+            { type: TRAP_TYPES.ELECTRIC_FENCE, x: 140, y: 300, w: 10, h: 200, onTime: 50, offTime: 50, offset: 0 },
+            { type: TRAP_TYPES.ELECTRIC_FENCE, x: 300, y: 250, w: 10, h: 190, onTime: 50, offTime: 50, offset: 25 },
+            { type: TRAP_TYPES.ELECTRIC_FENCE, x: 460, y: 200, w: 10, h: 180, onTime: 50, offTime: 50, offset: 50 },
+            { type: TRAP_TYPES.SPIKE_UP, x: 100, y: 544, w: 560, h: 16 },
+        ],
+        exitX: 710, exitY: 280,
+        messages: ["Wait for the electricity to stop!"]
+    });
+    
+    // Stage 8: 磁石ゾーン
+    levels.push({
+        name: "MAGNETIC FIELD",
+        mode: "HARD",
+        spawnX: 50, spawnY: 520,
+        platforms: [
+            { x:0, y:560, w:100, h:40, type:'stone' },
+            { x:300, y:450, w:100, h:16, type:'stone' },
+            { x:550, y:350, w:100, h:16, type:'stone' },
+            { x:680, y:250, w:120, h:40, type:'hell' },
+        ],
+        traps: [
+            { type: TRAP_TYPES.MAGNET_ZONE, x: 150, y: 400, w: 100, h: 160, force: 3, direction: 'right' },
+            { type: TRAP_TYPES.MAGNET_ZONE, x: 450, y: 300, w: 80, h: 150, force: -4, direction: 'left' },
+            { type: TRAP_TYPES.SPIKE_UP, x: 100, y: 544, w: 580, h: 16 },
+            { type: TRAP_TYPES.SPIKE_LEFT, x: 100, y: 400, w: 16, h: 144 },
+        ],
+        exitX: 720, exitY: 210,
+        messages: ["Magnets push and pull you!"]
+    });
+    
+    // Stage 9: 時限爆弾
+    levels.push({
+        name: "TICK TOCK BOOM",
+        mode: "HARD",
+        spawnX: 50, spawnY: 520,
+        platforms: [
+            { x:0, y:560, w:120, h:40, type:'stone' },
+            { x:220, y:500, w:100, h:16, type:'stone' },
+            { x:420, y:440, w:100, h:16, type:'stone' },
+            { x:620, y:380, w:100, h:16, type:'stone' },
+            { x:700, y:280, w:100, h:40, type:'hell' },
+        ],
+        traps: [
+            { type: TRAP_TYPES.TIME_BOMB, x: 260, y: 470, fuseTime: 120, explosionRadius: 80 },
+            { type: TRAP_TYPES.TIME_BOMB, x: 460, y: 410, fuseTime: 150, explosionRadius: 70 },
+            { type: TRAP_TYPES.TIME_BOMB, x: 660, y: 350, fuseTime: 180, explosionRadius: 60 },
+            { type: TRAP_TYPES.SPIKE_UP, x: 120, y: 544, w: 580, h: 16 },
+        ],
+        exitX: 730, exitY: 240,
+        messages: ["Bombs explode! Move fast!"]
+    });
+    
+    // Stage 10: 波動攻撃
+    levels.push({
+        name: "WAVE RIDER",
+        mode: "HARD",
+        spawnX: 50, spawnY: 520,
+        platforms: [
+            { x:0, y:560, w:800, h:40, type:'stone' },
+            { x:700, y:350, w:100, h:40, type:'hell' },
+        ],
+        traps: [
+            { type: TRAP_TYPES.WAVE_ATTACK, x: 200, y: 560, interval: 100, speed: 6, height: 60 },
+            { type: TRAP_TYPES.WAVE_ATTACK, x: 400, y: 560, interval: 100, speed: 6, height: 80, offset: 50 },
+            { type: TRAP_TYPES.WAVE_ATTACK, x: 600, y: 560, interval: 100, speed: 6, height: 70, offset: 25 },
+            { type: TRAP_TYPES.BLINK_PLATFORM, x: 250, y: 450, w: 80, h: 16, onTime: 80, offTime: 40, offset: 0 },
+            { type: TRAP_TYPES.BLINK_PLATFORM, x: 450, y: 400, w: 80, h: 16, onTime: 80, offTime: 40, offset: 40 },
+        ],
+        exitX: 730, exitY: 310,
+        messages: ["Jump over the waves!"]
+    });
+    
+    // Stage 11: 暗闘ゾーン
+    levels.push({
+        name: "LIGHTS OUT",
+        mode: "HARD",
+        spawnX: 50, spawnY: 520,
+        platforms: [
+            { x:0, y:560, w:100, h:40, type:'stone' },
+            { x:200, y:500, w:80, h:16, type:'stone' },
+            { x:350, y:450, w:80, h:16, type:'stone' },
+            { x:500, y:400, w:80, h:16, type:'stone' },
+            { x:650, y:350, w:150, h:40, type:'hell' },
+        ],
+        traps: [
+            { type: TRAP_TYPES.DARK_ZONE, x: 150, y: 200, w: 500, h: 360 },
+            { type: TRAP_TYPES.SPIKE_UP, x: 100, y: 544, w: 550, h: 16 },
+            { type: TRAP_TYPES.PENDULUM, x: 400, y: 150, length: 150, speed: 0.03, radius: 20 },
+        ],
+        exitX: 700, exitY: 310,
+        messages: ["Darkness limits your vision!"]
+    });
+    
+    // Stage 12: HARD最終 - トゲ玉
+    levels.push({
+        name: "SPIKE BALL HELL",
+        mode: "HARD",
+        spawnX: 50, spawnY: 520,
+        platforms: [
+            { x:0, y:560, w:80, h:40, type:'stone' },
+            { x:180, y:480, w:60, h:16, type:'stone' },
+            { x:320, y:400, w:60, h:16, type:'stone' },
+            { x:460, y:320, w:60, h:16, type:'stone' },
+            { x:600, y:240, w:60, h:16, type:'stone' },
+            { x:700, y:160, w:100, h:40, type:'hell' },
+        ],
+        traps: [
+            { type: TRAP_TYPES.SPIKE_BALL, x: 250, y: 300, radius: 20, pathType: 'vertical', pathLength: 150, speed: 3 },
+            { type: TRAP_TYPES.SPIKE_BALL, x: 400, y: 250, radius: 18, pathType: 'horizontal', pathLength: 100, speed: 4 },
+            { type: TRAP_TYPES.SPIKE_BALL, x: 550, y: 180, radius: 22, pathType: 'circle', pathLength: 60, speed: 2.5 },
+            { type: TRAP_TYPES.ELECTRIC_FENCE, x: 140, y: 300, w: 10, h: 200, onTime: 60, offTime: 40, offset: 0 },
+            { type: TRAP_TYPES.SPIKE_UP, x: 80, y: 544, w: 620, h: 16 },
+        ],
+        exitX: 730, exitY: 120,
+        messages: ["The final HARD challenge!"]
+    });
+    
+    // ========== EXTREME MODE (Stage 13-20) ==========
+    
+    // Stage 13: ミサイル追尾
+    levels.push({
+        name: "MISSILE LOCK",
+        mode: "EXTREME",
+        spawnX: 50, spawnY: 520,
+        platforms: [
+            { x:0, y:560, w:80, h:40, type:'hell' },
+            { x:200, y:480, w:60, h:16, type:'hell' },
+            { x:380, y:400, w:60, h:16, type:'hell' },
+            { x:560, y:320, w:60, h:16, type:'hell' },
+            { x:700, y:240, w:100, h:40, type:'hell' },
+        ],
+        traps: [
+            { type: TRAP_TYPES.HOMING_MISSILE, x: 780, y: 500, interval: 180, speed: 4, lifetime: 200, turnSpeed: 0.05 },
+            { type: TRAP_TYPES.HOMING_MISSILE, x: 780, y: 250, interval: 200, speed: 3.5, lifetime: 220, turnSpeed: 0.04 },
+            { type: TRAP_TYPES.SPIKE_UP, x: 80, y: 544, w: 620, h: 16 },
+        ],
+        exitX: 730, exitY: 200,
+        messages: ["EXTREME MODE! Missiles seek you!"]
+    });
+    
+    // Stage 14: 上昇する溶岩
+    levels.push({
+        name: "RISING INFERNO",
+        mode: "EXTREME",
+        spawnX: 50, spawnY: 520,
+        platforms: [
+            { x:0, y:560, w:100, h:40, type:'hell' },
+            { x:150, y:480, w:80, h:16, type:'hell' },
+            { x:300, y:400, w:80, h:16, type:'hell' },
+            { x:450, y:320, w:80, h:16, type:'hell' },
+            { x:600, y:240, w:80, h:16, type:'hell' },
+            { x:700, y:140, w:100, h:40, type:'hell' },
+        ],
+        traps: [
+            { type: TRAP_TYPES.RISING_LAVA, startY: 600, minY: 350, speed: 0.5, waitTime: 60 },
+            { type: TRAP_TYPES.PENDULUM, x: 380, y: 100, length: 150, speed: 0.035, radius: 22 },
+        ],
+        exitX: 730, exitY: 100,
+        messages: ["Lava rises! Climb fast!"]
+    });
+    
+    // Stage 15: 回転する壁
+    levels.push({
+        name: "SPINNING WALLS",
+        mode: "EXTREME",
+        spawnX: 50, spawnY: 300,
+        platforms: [
+            { x:0, y:340, w:80, h:40, type:'hell' },
+            { x:700, y:340, w:100, h:40, type:'hell' },
+        ],
+        traps: [
+            { type: TRAP_TYPES.ROTATING_WALL, x: 200, y: 300, length: 120, thickness: 20, speed: 0.02 },
+            { type: TRAP_TYPES.ROTATING_WALL, x: 400, y: 300, length: 100, thickness: 18, speed: -0.025 },
+            { type: TRAP_TYPES.ROTATING_WALL, x: 600, y: 300, length: 80, thickness: 16, speed: 0.03 },
+            { type: TRAP_TYPES.SPIKE_UP, x: 80, y: 544, w: 620, h: 16 },
+            { type: TRAP_TYPES.SPIKE_DOWN, x: 80, y: 50, w: 620, h: 16 },
+        ],
+        exitX: 730, exitY: 300,
+        messages: ["Walls spin! Find the gap!"]
+    });
+    
+    // Stage 16: スロー＆スピードゾーン
+    levels.push({
+        name: "TIME WARP",
+        mode: "EXTREME",
+        spawnX: 50, spawnY: 520,
+        platforms: [
+            { x:0, y:560, w:100, h:40, type:'hell' },
+            { x:220, y:480, w:80, h:16, type:'hell' },
+            { x:420, y:400, w:80, h:16, type:'hell' },
+            { x:620, y:320, w:80, h:16, type:'hell' },
+            { x:700, y:220, w:100, h:40, type:'hell' },
+        ],
+        traps: [
+            { type: TRAP_TYPES.SLOW_ZONE, x: 100, y: 350, w: 150, h: 210 },
+            { type: TRAP_TYPES.SPEED_ZONE, x: 350, y: 280, w: 150, h: 200 },
+            { type: TRAP_TYPES.SLOW_ZONE, x: 550, y: 200, w: 100, h: 180 },
+            { type: TRAP_TYPES.SPIKE_BALL, x: 300, y: 400, radius: 18, pathType: 'horizontal', pathLength: 80, speed: 5 },
+            { type: TRAP_TYPES.SPIKE_UP, x: 100, y: 544, w: 600, h: 16 },
+        ],
+        exitX: 730, exitY: 180,
+        messages: ["Time zones affect your speed!"]
+    });
+    
+    // Stage 17: 流星群
+    levels.push({
+        name: "METEOR STORM",
+        mode: "EXTREME",
+        spawnX: 50, spawnY: 520,
+        platforms: [
+            { x:0, y:560, w:100, h:40, type:'hell' },
+            { x:200, y:480, w:100, h:16, type:'hell' },
+            { x:400, y:400, w:100, h:16, type:'hell' },
+            { x:600, y:320, w:100, h:16, type:'hell' },
+            { x:700, y:220, w:100, h:40, type:'hell' },
+        ],
+        traps: [
+            { type: TRAP_TYPES.METEOR_SHOWER, interval: 30, speed: 8, size: 15, angle: 0.5 },
+            { type: TRAP_TYPES.BLINK_PLATFORM, x: 300, y: 440, w: 80, h: 16, onTime: 60, offTime: 40, offset: 0 },
+            { type: TRAP_TYPES.BLINK_PLATFORM, x: 500, y: 360, w: 80, h: 16, onTime: 60, offTime: 40, offset: 30 },
+        ],
+        exitX: 730, exitY: 180,
+        messages: ["Meteors rain from above!"]
+    });
+    
+    // Stage 18: 分身
+    levels.push({
+        name: "SHADOW SELF",
+        mode: "EXTREME",
+        spawnX: 50, spawnY: 520,
+        platforms: [
+            { x:0, y:560, w:100, h:40, type:'hell' },
+            { x:180, y:480, w:80, h:16, type:'hell' },
+            { x:340, y:400, w:80, h:16, type:'hell' },
+            { x:500, y:320, w:80, h:16, type:'hell' },
+            { x:660, y:240, w:140, h:40, type:'hell' },
+        ],
+        traps: [
+            { type: TRAP_TYPES.SHADOW_CLONE, delay: 60, damage: true },
+            { type: TRAP_TYPES.SHADOW_CLONE, delay: 120, damage: true },
+            { type: TRAP_TYPES.SPIKE_UP, x: 100, y: 544, w: 600, h: 16 },
+            { type: TRAP_TYPES.ELECTRIC_FENCE, x: 260, y: 300, w: 10, h: 180, onTime: 45, offTime: 45, offset: 0 },
+            { type: TRAP_TYPES.ELECTRIC_FENCE, x: 420, y: 250, w: 10, h: 150, onTime: 45, offTime: 45, offset: 22 },
+        ],
+        exitX: 710, exitY: 200,
+        messages: ["Your shadows chase you!"]
+    });
+    
+    // Stage 19: 旋回レーザー
+    levels.push({
+        name: "LASER SWEEP",
+        mode: "EXTREME",
+        spawnX: 400, spawnY: 520,
+        platforms: [
+            { x:350, y:560, w:100, h:40, type:'hell' },
+            { x:180, y:480, w:80, h:16, type:'hell' },
+            { x:520, y:480, w:80, h:16, type:'hell' },
+            { x:350, y:380, w:100, h:16, type:'hell' },
+            { x:350, y:250, w:100, h:40, type:'hell' },
+        ],
+        traps: [
+            { type: TRAP_TYPES.LASER_TURRET, x: 100, y: 300, speed: 0.015, length: 400 },
+            { type: TRAP_TYPES.LASER_TURRET, x: 700, y: 300, speed: -0.02, length: 350 },
+            { type: TRAP_TYPES.SPIKE_UP, x: 0, y: 544, w: 350, h: 16 },
+            { type: TRAP_TYPES.SPIKE_UP, x: 450, y: 544, w: 350, h: 16 },
+        ],
+        exitX: 380, exitY: 210,
+        messages: ["Lasers sweep the room!"]
+    });
+    
+    // Stage 20: 最終ステージ
+    levels.push({
+        name: "DEMON'S THRONE",
+        mode: "EXTREME",
+        spawnX: 50, spawnY: 520,
+        platforms: [
+            { x:0, y:560, w:60, h:40, type:'hell' },
+            { x:120, y:500, w:50, h:16, type:'hell' },
+            { x:240, y:440, w:50, h:16, type:'hell' },
+            { x:360, y:380, w:50, h:16, type:'hell' },
+            { x:480, y:320, w:50, h:16, type:'hell' },
+            { x:600, y:260, w:50, h:16, type:'hell' },
+            { x:700, y:180, w:100, h:40, type:'hell' },
+        ],
+        traps: [
+            { type: TRAP_TYPES.RISING_LAVA, startY: 600, minY: 400, speed: 0.3, waitTime: 120 },
+            { type: TRAP_TYPES.HOMING_MISSILE, x: 780, y: 400, interval: 200, speed: 3, lifetime: 180, turnSpeed: 0.03 },
+            { type: TRAP_TYPES.LASER_TURRET, x: 400, y: 150, speed: 0.02, length: 300 },
+            { type: TRAP_TYPES.METEOR_SHOWER, interval: 50, speed: 7, size: 12, angle: 0.4 },
+            { type: TRAP_TYPES.ELECTRIC_FENCE, x: 180, y: 300, w: 10, h: 150, onTime: 40, offTime: 40, offset: 0 },
+            { type: TRAP_TYPES.ELECTRIC_FENCE, x: 420, y: 200, w: 10, h: 130, onTime: 40, offTime: 40, offset: 20 },
+            { type: TRAP_TYPES.GRAVITY_WELL, x: 300, y: 350, radius: 80, force: 2 },
+            { type: TRAP_TYPES.GRAVITY_WELL, x: 550, y: 250, radius: 70, force: 2.5 },
+        ],
+        exitX: 730, exitY: 140,
+        messages: ["THE FINAL CHALLENGE!"]
+    });
+    
+    return levels;
+}
+
+const levels = createLevels();
+
+// ============================================
+// ゲーム設定
+// ============================================
+const GAME_CONFIG = {
+    title: "I WANNA BE THE DEMON",
+    subtitle: "20 STAGES OF HELL",
+    ranks: [
+        { maxDeaths: 0,   name: 'DEMON LORD', color: '#ffff00' },
+        { maxDeaths: 20,  name: 'ARCH DEMON', color: '#ff00ff' },
+        { maxDeaths: 50,  name: 'THE DEMON', color: '#ff8800' },
+        { maxDeaths: 100, name: 'GREATER DEMON', color: '#ff4400' },
+        { maxDeaths: 200, name: 'DEMON', color: '#00ffff' },
+        { maxDeaths: 350, name: 'LESSER DEMON', color: '#8888ff' },
+        { maxDeaths: 500, name: 'IMP', color: '#aaaaaa' },
+        { maxDeaths: 750, name: 'HELLSPAWN', color: '#888888' },
+        { maxDeaths: Infinity, name: 'DAMNED SOUL', color: '#ff4444' },
+    ],
+};
+
+function getRank(deaths) {
+    for (const r of GAME_CONFIG.ranks) { if (deaths <= r.maxDeaths) return r; }
+    return GAME_CONFIG.ranks[GAME_CONFIG.ranks.length - 1];
+}
+
+function getModeColor(mode) {
+    switch(mode) { case 'NORMAL': return '#00ff00'; case 'HARD': return '#ffaa00'; case 'EXTREME': return '#ff0000'; default: return '#ffffff'; }
+}
+
+// ============================================
+// トラップシステム
+// ============================================
+let lavaY = 700;
+let shadowHistory = [];
+
+function initTraps() {
+    activeTraps = [];
+    activeProjectiles = [];
+    movingPlatforms = [];
+    shadowHistory = [];
+    lavaY = 700;
+    
+    const lvl = levels[currentLevel];
+    if (!lvl) return;
+    
+    for (const trap of lvl.traps || []) {
+        const t = { ...trap, timer: 0, state: 'idle', originalY: trap.y, originalX: trap.x };
+        
+        switch(trap.type) {
+            case TRAP_TYPES.BLINK_PLATFORM:
+                t.visible = true;
+                break;
+            case TRAP_TYPES.PENDULUM:
+                t.angle = 0;
+                break;
+            case TRAP_TYPES.ROTATING_PLATFORM:
+                t.angle = 0;
+                break;
+            case TRAP_TYPES.ELECTRIC_FENCE:
+                t.active = false;
+                break;
+            case TRAP_TYPES.TIME_BOMB:
+                t.exploded = false;
+                t.fuseTimer = 0;
+                break;
+            case TRAP_TYPES.WAVE_ATTACK:
+                t.waves = [];
+                break;
+            case TRAP_TYPES.SPIKE_BALL:
+                t.angle = 0;
+                t.phase = 0;
+                break;
+            case TRAP_TYPES.ROTATING_WALL:
+                t.angle = 0;
+                break;
+            case TRAP_TYPES.LASER_TURRET:
+                t.angle = 0;
+                break;
+            case TRAP_TYPES.RISING_LAVA:
+                lavaY = trap.startY;
+                t.rising = false;
+                t.waitTimer = trap.waitTime;
+                break;
+            case TRAP_TYPES.METEOR_SHOWER:
+                t.meteors = [];
+                break;
+            case TRAP_TYPES.SHADOW_CLONE:
+                t.positions = [];
+                t.active = false;
+                break;
+            case TRAP_TYPES.REFLECT_BALL:
+                t.currentX = trap.x;
+                t.currentY = trap.y;
+                t.currentVx = trap.vx;
+                t.currentVy = trap.vy;
+                t.bounceCount = 0;
+                t.active = true;
+                break;
+            case TRAP_TYPES.GRAVITY_WELL:
+                break;
+        }
+        
+        activeTraps.push(t);
+    }
+}
+
+function updateTraps() {
+    const lvl = levels[currentLevel];
+    if (!lvl) return;
+    
+    // 分身用の履歴記録
+    if (!player.dead) {
+        shadowHistory.push({ x: player.x, y: player.y, facing: player.facing });
+        if (shadowHistory.length > 200) shadowHistory.shift();
+    }
+    
+    for (const trap of activeTraps) {
+        trap.timer++;
+        
+        switch(trap.type) {
+            case TRAP_TYPES.BLINK_PLATFORM: {
+                const cycleTime = trap.onTime + trap.offTime;
+                const cyclePos = (trap.timer + (trap.offset || 0)) % cycleTime;
+                trap.visible = cyclePos < trap.onTime;
+                break;
+            }
+            
+            case TRAP_TYPES.PENDULUM: {
+                trap.angle = Math.sin(trap.timer * trap.speed) * Math.PI * 0.4;
+                trap.tipX = trap.x + Math.sin(trap.angle) * trap.length;
+                trap.tipY = trap.y + Math.cos(trap.angle) * trap.length;
+                break;
+            }
+            
+            case TRAP_TYPES.ROTATING_PLATFORM: {
+                trap.angle += trap.speed;
+                trap.platformX = trap.x + Math.cos(trap.angle) * trap.length - trap.platformW / 2;
+                trap.platformY = trap.y + Math.sin(trap.angle) * trap.length - trap.platformH / 2;
+                break;
+            }
+            
+            case TRAP_TYPES.ELECTRIC_FENCE: {
+                const cycleTime = trap.onTime + trap.offTime;
+                const cyclePos = (trap.timer + (trap.offset || 0)) % cycleTime;
+                trap.active = cyclePos < trap.onTime;
+                break;
+            }
+            
+            case TRAP_TYPES.TIME_BOMB: {
+                if (!trap.exploded) {
+                    trap.fuseTimer++;
+                    if (trap.fuseTimer >= trap.fuseTime) {
+                        trap.exploded = true;
+                        screenShake = 15;
+                        // 爆発エフェクト
+                        for (let i = 0; i < 30; i++) {
+                            const a = Math.random() * Math.PI * 2;
+                            const s = Math.random() * 8 + 2;
+                            particles.push({
+                                x: trap.x, y: trap.y,
+                                vx: Math.cos(a) * s, vy: Math.sin(a) * s,
+                                life: 40, size: 5 + Math.random() * 5,
+                                color: ['#ff4400', '#ffaa00', '#ff0000'][Math.floor(Math.random() * 3)],
+                                gravity: 0.1
+                            });
+                        }
+                    }
+                }
+                break;
+            }
+            
+            case TRAP_TYPES.WAVE_ATTACK: {
+                if ((trap.timer + (trap.offset || 0)) % trap.interval === 0) {
+                    trap.waves.push({ y: trap.y, height: trap.height, x: trap.x });
+                }
+                for (let i = trap.waves.length - 1; i >= 0; i--) {
+                    trap.waves[i].y -= trap.speed;
+                    if (trap.waves[i].y < trap.y - 300) trap.waves.splice(i, 1);
+                }
+                break;
+            }
+            
+            case TRAP_TYPES.SPIKE_BALL: {
+                trap.angle += 0.15;
+                trap.phase += trap.speed * 0.03;
+                switch(trap.pathType) {
+                    case 'horizontal':
+                        trap.currentX = trap.originalX + Math.sin(trap.phase) * trap.pathLength;
+                        trap.currentY = trap.originalY;
+                        break;
+                    case 'vertical':
+                        trap.currentX = trap.originalX;
+                        trap.currentY = trap.originalY + Math.sin(trap.phase) * trap.pathLength;
+                        break;
+                    case 'circle':
+                        trap.currentX = trap.originalX + Math.cos(trap.phase) * trap.pathLength;
+                        trap.currentY = trap.originalY + Math.sin(trap.phase) * trap.pathLength;
+                        break;
+                }
+                break;
+            }
+            
+            case TRAP_TYPES.ROTATING_WALL: {
+                trap.angle += trap.speed;
+                break;
+            }
+            
+            case TRAP_TYPES.LASER_TURRET: {
+                trap.angle += trap.speed;
+                break;
+            }
+            
+            case TRAP_TYPES.RISING_LAVA: {
+                if (trap.waitTimer > 0) {
+                    trap.waitTimer--;
+                } else {
+                    trap.rising = true;
+                    if (lavaY > trap.minY) {
+                        lavaY -= trap.speed;
+                    }
+                }
+                break;
+            }
+            
+            case TRAP_TYPES.METEOR_SHOWER: {
+                if (trap.timer % trap.interval === 0) {
+                    trap.meteors.push({
+                        x: Math.random() * GAME_WIDTH,
+                        y: -20,
+                        vx: -trap.speed * Math.sin(trap.angle),
+                        vy: trap.speed * Math.cos(trap.angle),
+                        size: trap.size
+                    });
+                }
+                for (let i = trap.meteors.length - 1; i >= 0; i--) {
+                    const m = trap.meteors[i];
+                    m.x += m.vx;
+                    m.y += m.vy;
+                    if (m.y > GAME_HEIGHT + 50 || m.x < -50 || m.x > GAME_WIDTH + 50) {
+                        trap.meteors.splice(i, 1);
+                    }
+                }
+                break;
+            }
+            
+            case TRAP_TYPES.SHADOW_CLONE: {
+                if (shadowHistory.length >= trap.delay) {
+                    trap.active = true;
+                    const idx = shadowHistory.length - trap.delay;
+                    trap.currentPos = shadowHistory[idx];
+                }
+                break;
+            }
+            
+            case TRAP_TYPES.HOMING_MISSILE: {
+                if (trap.timer % trap.interval === 0) {
+                    activeProjectiles.push({
+                        type: 'missile',
+                        x: trap.x, y: trap.y,
+                        angle: Math.PI,
+                        speed: trap.speed,
+                        turnSpeed: trap.turnSpeed,
+                        life: trap.lifetime,
+                        radius: 12
+                    });
+                }
+                break;
+            }
+            
+            case TRAP_TYPES.REFLECT_BALL: {
+                if (trap.active) {
+                    trap.currentX += trap.currentVx;
+                    trap.currentY += trap.currentVy;
+                    
+                    // 壁での反射
+                    if (trap.currentX < trap.radius || trap.currentX > GAME_WIDTH - trap.radius) {
+                        trap.currentVx *= -1;
+                        trap.bounceCount++;
+                    }
+                    if (trap.currentY < trap.radius || trap.currentY > GAME_HEIGHT - trap.radius) {
+                        trap.currentVy *= -1;
+                        trap.bounceCount++;
+                    }
+                    
+                    // 反射回数制限
+                    if (trap.bounceCount > trap.bounces) {
+                        trap.currentX = trap.x;
+                        trap.currentY = trap.y;
+                        trap.currentVx = trap.vx;
+                        trap.currentVy = trap.vy;
+                        trap.bounceCount = 0;
+                    }
+                }
+                break;
+            }
+        }
+    }
+    
+    // ミサイルの更新
+    for (let i = activeProjectiles.length - 1; i >= 0; i--) {
+        const p = activeProjectiles[i];
+        
+        if (p.type === 'missile') {
+            // ホーミング
+            const dx = player.x + player.w/2 - p.x;
+            const dy = player.y + player.h/2 - p.y;
+            const targetAngle = Math.atan2(dy, dx);
+            
+            let angleDiff = targetAngle - p.angle;
+            while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+            while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+            
+            p.angle += Math.sign(angleDiff) * Math.min(Math.abs(angleDiff), p.turnSpeed);
+            
+            p.x += Math.cos(p.angle) * p.speed;
+            p.y += Math.sin(p.angle) * p.speed;
+        }
+        
+        p.life--;
+        if (p.life <= 0 || p.x < -50 || p.x > GAME_WIDTH + 50 || p.y < -50 || p.y > GAME_HEIGHT + 50) {
+            activeProjectiles.splice(i, 1);
+        }
+    }
+}
+
+function checkTrapCollisions() {
+    if (player.dead || player.invincible > 0) return;
+    
+    const px = player.x, py = player.y, pw = player.w, ph = player.h;
+    const playerCenter = { x: px + pw/2, y: py + ph/2 };
+    
+    player.onIce = false;
+    player.inSlowZone = false;
+    player.inSpeedZone = false;
+    player.inDarkZone = false;
+    
+    for (const trap of activeTraps) {
+        let collision = false;
+        
+        switch(trap.type) {
+            case TRAP_TYPES.SPIKE_UP:
+            case TRAP_TYPES.SPIKE_DOWN:
+            case TRAP_TYPES.SPIKE_LEFT:
+            case TRAP_TYPES.SPIKE_RIGHT:
+                collision = rectCollision(player, trap);
+                break;
+                
+            case TRAP_TYPES.ICE_FLOOR:
+                if (rectCollision(player, trap) && player.onGround) {
+                    player.onIce = true;
+                }
+                break;
+                
+            case TRAP_TYPES.PENDULUM: {
+                const dist = Math.sqrt(Math.pow(playerCenter.x - trap.tipX, 2) + Math.pow(playerCenter.y - trap.tipY, 2));
+                if (dist < trap.radius + 10) collision = true;
+                break;
+            }
+            
+            case TRAP_TYPES.PORTAL:
+                if (rectCollision(player, { x: trap.x - 15, y: trap.y - 15, w: 30, h: 30 })) {
+                    player.x = trap.destX;
+                    player.y = trap.destY;
+                    player.vy = -5;
+                    for (let i = 0; i < 15; i++) {
+                        particles.push({
+                            x: trap.x, y: trap.y,
+                            vx: (Math.random() - 0.5) * 8, vy: (Math.random() - 0.5) * 8,
+                            life: 20, size: 4, color: trap.color, gravity: 0
+                        });
+                    }
+                }
+                break;
+                
+            case TRAP_TYPES.ELECTRIC_FENCE:
+                if (trap.active && rectCollision(player, { x: trap.x - 5, y: trap.y, w: trap.w + 10, h: trap.h })) {
+                    collision = true;
+                }
+                break;
+                
+            case TRAP_TYPES.TIME_BOMB:
+                if (trap.exploded && trap.fuseTimer < trap.fuseTime + 30) {
+                    const dist = Math.sqrt(Math.pow(playerCenter.x - trap.x, 2) + Math.pow(playerCenter.y - trap.y, 2));
+                    if (dist < trap.explosionRadius) collision = true;
+                }
+                break;
+                
+            case TRAP_TYPES.WAVE_ATTACK:
+                for (const wave of trap.waves) {
+                    if (playerCenter.x > wave.x - 30 && playerCenter.x < wave.x + 30 &&
+                        playerCenter.y > wave.y - wave.height && playerCenter.y < wave.y) {
+                        collision = true;
+                    }
+                }
+                break;
+                
+            case TRAP_TYPES.SPIKE_BALL: {
+                const dist = Math.sqrt(Math.pow(playerCenter.x - trap.currentX, 2) + Math.pow(playerCenter.y - trap.currentY, 2));
+                if (dist < trap.radius + 10) collision = true;
+                break;
+            }
+            
+            case TRAP_TYPES.ROTATING_WALL: {
+                // 回転する壁の当たり判定
+                const cos = Math.cos(trap.angle);
+                const sin = Math.sin(trap.angle);
+                const halfLen = trap.length / 2;
+                const halfThick = trap.thickness / 2;
+                
+                // プレイヤーを壁の座標系に変換
+                const relX = playerCenter.x - trap.x;
+                const relY = playerCenter.y - trap.y;
+                const rotX = relX * cos + relY * sin;
+                const rotY = -relX * sin + relY * cos;
+                
+                if (Math.abs(rotX) < halfLen + 10 && Math.abs(rotY) < halfThick + 12) {
+                    collision = true;
+                }
+                break;
+            }
+            
+            case TRAP_TYPES.LASER_TURRET: {
+                const laserEndX = trap.x + Math.cos(trap.angle) * trap.length;
+                const laserEndY = trap.y + Math.sin(trap.angle) * trap.length;
+                
+                // 線分とプレイヤーの距離
+                const dist = pointToLineDistance(playerCenter.x, playerCenter.y, trap.x, trap.y, laserEndX, laserEndY);
+                if (dist < 15) collision = true;
+                break;
+            }
+            
+            case TRAP_TYPES.RISING_LAVA:
+                if (playerCenter.y > lavaY) collision = true;
+                break;
+                
+            case TRAP_TYPES.METEOR_SHOWER:
+                for (const m of trap.meteors) {
+                    const dist = Math.sqrt(Math.pow(playerCenter.x - m.x, 2) + Math.pow(playerCenter.y - m.y, 2));
+                    if (dist < m.size + 10) collision = true;
+                }
+                break;
+                
+            case TRAP_TYPES.SHADOW_CLONE:
+                if (trap.active && trap.damage && trap.currentPos) {
+                    const dist = Math.sqrt(Math.pow(playerCenter.x - (trap.currentPos.x + player.w/2), 2) + 
+                                          Math.pow(playerCenter.y - (trap.currentPos.y + player.h/2), 2));
+                    if (dist < 15) collision = true;
+                }
+                break;
+                
+            case TRAP_TYPES.REFLECT_BALL: {
+                if (trap.active) {
+                    const dist = Math.sqrt(Math.pow(playerCenter.x - trap.currentX, 2) + Math.pow(playerCenter.y - trap.currentY, 2));
+                    if (dist < trap.radius + 10) collision = true;
+                }
+                break;
+            }
+            
+            case TRAP_TYPES.DARK_ZONE:
+                if (rectCollision(player, trap)) {
+                    player.inDarkZone = true;
+                }
+                break;
+                
+            case TRAP_TYPES.SLOW_ZONE:
+                if (rectCollision(player, trap)) {
+                    player.inSlowZone = true;
+                }
+                break;
+                
+            case TRAP_TYPES.SPEED_ZONE:
+                if (rectCollision(player, trap)) {
+                    player.inSpeedZone = true;
+                }
+                break;
+                
+            case TRAP_TYPES.MAGNET_ZONE:
+                if (rectCollision(player, trap)) {
+                    if (trap.direction === 'right') player.vx += trap.force * 0.1;
+                    else if (trap.direction === 'left') player.vx -= trap.force * 0.1;
+                    else if (trap.direction === 'up') player.vy -= trap.force * 0.1;
+                    else if (trap.direction === 'down') player.vy += trap.force * 0.1;
+                }
+                break;
+                
+            case TRAP_TYPES.GRAVITY_WELL: {
+                const dx = trap.x - playerCenter.x;
+                const dy = trap.y - playerCenter.y;
+                const dist = Math.sqrt(dx*dx + dy*dy);
+                if (dist < trap.radius && dist > 0) {
+                    const force = trap.force * (1 - dist / trap.radius);
+                    player.vx += (dx / dist) * force * 0.1;
+                    player.vy += (dy / dist) * force * 0.1;
+                }
+                break;
+            }
+        }
+        
+        if (collision) {
+            killPlayer();
+            return;
+        }
+    }
+    
+    // ミサイルとの衝突
+    for (const p of activeProjectiles) {
+        const dist = Math.sqrt(Math.pow(playerCenter.x - p.x, 2) + Math.pow(playerCenter.y - p.y, 2));
+        if (dist < p.radius + 8) {
+            killPlayer();
+            return;
+        }
+    }
+}
+
+function pointToLineDistance(px, py, x1, y1, x2, y2) {
+    const A = px - x1, B = py - y1, C = x2 - x1, D = y2 - y1;
+    const dot = A * C + B * D;
+    const lenSq = C * C + D * D;
+    let param = -1;
+    if (lenSq !== 0) param = dot / lenSq;
+    
+    let xx, yy;
+    if (param < 0) { xx = x1; yy = y1; }
+    else if (param > 1) { xx = x2; yy = y2; }
+    else { xx = x1 + param * C; yy = y1 + param * D; }
+    
+    return Math.sqrt((px - xx) * (px - xx) + (py - yy) * (py - yy));
+}
+
+function getTrapPlatforms() {
+    const platforms = [];
+    
+    for (const trap of activeTraps) {
+        if (trap.type === TRAP_TYPES.BLINK_PLATFORM && trap.visible) {
+            platforms.push({ x: trap.x, y: trap.y, w: trap.w, h: trap.h, type: 'blink' });
+        }
+        if (trap.type === TRAP_TYPES.ICE_FLOOR) {
+            platforms.push({ x: trap.x, y: trap.y, w: trap.w, h: trap.h, type: 'ice' });
+        }
+        if (trap.type === TRAP_TYPES.ROTATING_PLATFORM) {
+            platforms.push({ x: trap.platformX, y: trap.platformY, w: trap.platformW, h: trap.platformH, type: 'rotating' });
+        }
+    }
+    
+    return platforms;
+}
+
+// ============================================
+// トラップ描画
+// ============================================
+function drawTraps() {
+    const lvl = levels[currentLevel];
+    if (!lvl) return;
+    
+    for (const trap of activeTraps) {
+        switch(trap.type) {
+            case TRAP_TYPES.SPIKE_UP:
+                drawSpikes(trap.x, trap.y, trap.w, 'up');
+                break;
+            case TRAP_TYPES.SPIKE_DOWN:
+                drawSpikes(trap.x, trap.y, trap.w, 'down');
+                break;
+            case TRAP_TYPES.SPIKE_LEFT:
+                drawSpikesVertical(trap.x, trap.y, trap.h, 'left');
+                break;
+            case TRAP_TYPES.SPIKE_RIGHT:
+                drawSpikesVertical(trap.x, trap.y, trap.h, 'right');
+                break;
+                
+            case TRAP_TYPES.BLINK_PLATFORM:
+                if (trap.visible) {
+                    ctx.fillStyle = '#4444aa';
+                    ctx.fillRect(trap.x, trap.y, trap.w, trap.h);
+                    ctx.fillStyle = '#6666cc';
+                    ctx.fillRect(trap.x, trap.y, trap.w, 3);
+                } else {
+                    ctx.strokeStyle = 'rgba(68, 68, 170, 0.3)';
+                    ctx.lineWidth = 1;
+                    ctx.setLineDash([5, 5]);
+                    ctx.strokeRect(trap.x, trap.y, trap.w, trap.h);
+                    ctx.setLineDash([]);
+                }
+                break;
+                
+            case TRAP_TYPES.ICE_FLOOR:
+                ctx.fillStyle = '#88ccff';
+                ctx.fillRect(trap.x, trap.y, trap.w, trap.h);
+                ctx.fillStyle = '#aaeeff';
+                ctx.fillRect(trap.x, trap.y, trap.w, 3);
+                // キラキラ
+                ctx.fillStyle = '#ffffff';
+                for (let i = 0; i < 3; i++) {
+                    const sx = trap.x + 10 + (i * 30) + Math.sin(gameTime * 0.1 + i) * 5;
+                    ctx.fillRect(sx, trap.y + 5, 3, 3);
+                }
+                break;
+                
+            case TRAP_TYPES.PENDULUM:
+                // ロープ
+                ctx.strokeStyle = '#666';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.moveTo(trap.x, trap.y);
+                ctx.lineTo(trap.tipX, trap.tipY);
+                ctx.stroke();
+                // 先端
+                ctx.fillStyle = '#aa0000';
+                ctx.beginPath();
+                ctx.arc(trap.tipX, trap.tipY, trap.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#ff4444';
+                ctx.beginPath();
+                ctx.arc(trap.tipX - trap.radius * 0.3, trap.tipY - trap.radius * 0.3, trap.radius * 0.4, 0, Math.PI * 2);
+                ctx.fill();
+                break;
+                
+            case TRAP_TYPES.PORTAL:
+                ctx.fillStyle = trap.color;
+                ctx.shadowColor = trap.color;
+                ctx.shadowBlur = 15;
+                ctx.beginPath();
+                ctx.arc(trap.x, trap.y, 15 + Math.sin(gameTime * 0.1) * 3, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.shadowBlur = 0;
+                // 内側
+                ctx.fillStyle = '#000';
+                ctx.beginPath();
+                ctx.arc(trap.x, trap.y, 8, 0, Math.PI * 2);
+                ctx.fill();
+                break;
+                
+            case TRAP_TYPES.ROTATING_PLATFORM:
+                ctx.fillStyle = '#6666aa';
+                ctx.fillRect(trap.platformX, trap.platformY, trap.platformW, trap.platformH);
+                ctx.fillStyle = '#8888cc';
+                ctx.fillRect(trap.platformX, trap.platformY, trap.platformW, 3);
+                // 中心点
+                ctx.fillStyle = '#444';
+                ctx.beginPath();
+                ctx.arc(trap.x, trap.y, 5, 0, Math.PI * 2);
+                ctx.fill();
+                break;
+                
+            case TRAP_TYPES.ELECTRIC_FENCE:
+                if (trap.active) {
+                    ctx.strokeStyle = '#ffff00';
+                    ctx.shadowColor = '#ffff00';
+                    ctx.shadowBlur = 15;
+                    ctx.lineWidth = 4;
+                    ctx.beginPath();
+                    ctx.moveTo(trap.x + trap.w / 2, trap.y);
+                    for (let y = trap.y; y < trap.y + trap.h; y += 10) {
+                        ctx.lineTo(trap.x + trap.w / 2 + (Math.random() - 0.5) * 15, y);
+                    }
+                    ctx.stroke();
+                    ctx.shadowBlur = 0;
+                } else {
+                    ctx.strokeStyle = 'rgba(255, 255, 0, 0.2)';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(trap.x + trap.w / 2, trap.y);
+                    ctx.lineTo(trap.x + trap.w / 2, trap.y + trap.h);
+                    ctx.stroke();
+                }
+                // ポール
+                ctx.fillStyle = '#444';
+                ctx.fillRect(trap.x, trap.y - 5, trap.w, 10);
+                ctx.fillRect(trap.x, trap.y + trap.h - 5, trap.w, 10);
+                break;
+                
+            case TRAP_TYPES.MAGNET_ZONE:
+                ctx.fillStyle = trap.force > 0 ? 'rgba(255, 100, 100, 0.2)' : 'rgba(100, 100, 255, 0.2)';
+                ctx.fillRect(trap.x, trap.y, trap.w, trap.h);
+                ctx.strokeStyle = trap.force > 0 ? '#ff6666' : '#6666ff';
+                ctx.lineWidth = 2;
+                ctx.setLineDash([10, 5]);
+                ctx.strokeRect(trap.x, trap.y, trap.w, trap.h);
+                ctx.setLineDash([]);
+                // 矢印
+                ctx.fillStyle = trap.force > 0 ? '#ff6666' : '#6666ff';
+                const arrowDir = trap.direction === 'right' ? 1 : -1;
+                for (let y = trap.y + 20; y < trap.y + trap.h - 20; y += 30) {
+                    ctx.beginPath();
+                    ctx.moveTo(trap.x + trap.w / 2 + arrowDir * 15, y);
+                    ctx.lineTo(trap.x + trap.w / 2 - arrowDir * 5, y - 8);
+                    ctx.lineTo(trap.x + trap.w / 2 - arrowDir * 5, y + 8);
+                    ctx.fill();
+                }
+                break;
+                
+            case TRAP_TYPES.TIME_BOMB:
+                if (!trap.exploded) {
+                    const shake = trap.fuseTimer > trap.fuseTime * 0.7 ? Math.sin(trap.fuseTimer * 0.5) * 2 : 0;
+                    ctx.fillStyle = trap.fuseTimer > trap.fuseTime * 0.8 ? '#ff0000' : '#333';
+                    ctx.beginPath();
+                    ctx.arc(trap.x + shake, trap.y, 15, 0, Math.PI * 2);
+                    ctx.fill();
+                    // 導火線
+                    ctx.strokeStyle = '#888';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(trap.x, trap.y - 15);
+                    ctx.lineTo(trap.x, trap.y - 25);
+                    ctx.stroke();
+                    // 火花
+                    if (trap.fuseTimer > 0) {
+                        ctx.fillStyle = '#ffaa00';
+                        ctx.beginPath();
+                        ctx.arc(trap.x, trap.y - 25, 4 + Math.random() * 2, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                    // カウンター
+                    ctx.fillStyle = '#ff0000';
+                    ctx.font = '10px monospace';
+                    ctx.textAlign = 'center';
+                    const timeLeft = Math.ceil((trap.fuseTime - trap.fuseTimer) / 60);
+                    ctx.fillText(timeLeft > 0 ? timeLeft : '!', trap.x, trap.y + 4);
+                    ctx.textAlign = 'left';
+                }
+                break;
+                
+            case TRAP_TYPES.WAVE_ATTACK:
+                // 発射口
+                ctx.fillStyle = '#440044';
+                ctx.fillRect(trap.x - 20, trap.y - 20, 40, 20);
+                // 波動
+                for (const wave of trap.waves) {
+                    ctx.fillStyle = `rgba(255, 0, 255, ${0.6 - (trap.y - wave.y) / 300})`;
+                    ctx.beginPath();
+                    ctx.arc(wave.x, wave.y, 25, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.strokeStyle = '#ff00ff';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                }
+                break;
+                
+            case TRAP_TYPES.DARK_ZONE:
+                // 後で特別に描画
+                break;
+                
+            case TRAP_TYPES.SPIKE_BALL:
+                ctx.save();
+                ctx.translate(trap.currentX, trap.currentY);
+                ctx.rotate(trap.angle);
+                ctx.fillStyle = '#666';
+                ctx.beginPath();
+                ctx.arc(0, 0, trap.radius, 0, Math.PI * 2);
+                ctx.fill();
+                // スパイク
+                ctx.fillStyle = '#888';
+                for (let i = 0; i < 8; i++) {
+                    const a = (i / 8) * Math.PI * 2;
+                    ctx.beginPath();
+                    ctx.moveTo(Math.cos(a) * trap.radius * 0.7, Math.sin(a) * trap.radius * 0.7);
+                    ctx.lineTo(Math.cos(a) * trap.radius * 1.5, Math.sin(a) * trap.radius * 1.5);
+                    ctx.lineTo(Math.cos(a + 0.3) * trap.radius * 0.7, Math.sin(a + 0.3) * trap.radius * 0.7);
+                    ctx.fill();
+                }
+                ctx.restore();
+                break;
+                
+            case TRAP_TYPES.ROTATING_WALL:
+                ctx.save();
+                ctx.translate(trap.x, trap.y);
+                ctx.rotate(trap.angle);
+                ctx.fillStyle = '#555';
+                ctx.fillRect(-trap.length / 2, -trap.thickness / 2, trap.length, trap.thickness);
+                ctx.fillStyle = '#777';
+                ctx.fillRect(-trap.length / 2, -trap.thickness / 2, trap.length, 3);
+                ctx.restore();
+                // 中心
+                ctx.fillStyle = '#333';
+                ctx.beginPath();
+                ctx.arc(trap.x, trap.y, 8, 0, Math.PI * 2);
+                ctx.fill();
+                break;
+                
+            case TRAP_TYPES.SLOW_ZONE:
+                ctx.fillStyle = 'rgba(0, 100, 255, 0.2)';
+                ctx.fillRect(trap.x, trap.y, trap.w, trap.h);
+                ctx.strokeStyle = '#0066ff';
+                ctx.lineWidth = 2;
+                ctx.setLineDash([5, 5]);
+                ctx.strokeRect(trap.x, trap.y, trap.w, trap.h);
+                ctx.setLineDash([]);
+                ctx.fillStyle = '#0066ff';
+                ctx.font = '12px monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText('SLOW', trap.x + trap.w / 2, trap.y + trap.h / 2);
+                ctx.textAlign = 'left';
+                break;
+                
+            case TRAP_TYPES.SPEED_ZONE:
+                ctx.fillStyle = 'rgba(255, 100, 0, 0.2)';
+                ctx.fillRect(trap.x, trap.y, trap.w, trap.h);
+                ctx.strokeStyle = '#ff6600';
+                ctx.lineWidth = 2;
+                ctx.setLineDash([5, 5]);
+                ctx.strokeRect(trap.x, trap.y, trap.w, trap.h);
+                ctx.setLineDash([]);
+                ctx.fillStyle = '#ff6600';
+                ctx.font = '12px monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText('FAST', trap.x + trap.w / 2, trap.y + trap.h / 2);
+                ctx.textAlign = 'left';
+                break;
+                
+            case TRAP_TYPES.LASER_TURRET:
+                // タレット
+                ctx.fillStyle = '#444';
+                ctx.beginPath();
+                ctx.arc(trap.x, trap.y, 20, 0, Math.PI * 2);
+                ctx.fill();
+                // レーザー
+                ctx.strokeStyle = '#ff0000';
+                ctx.shadowColor = '#ff0000';
+                ctx.shadowBlur = 10;
+                ctx.lineWidth = 4;
+                ctx.beginPath();
+                ctx.moveTo(trap.x, trap.y);
+                ctx.lineTo(trap.x + Math.cos(trap.angle) * trap.length, trap.y + Math.sin(trap.angle) * trap.length);
+                ctx.stroke();
+                ctx.shadowBlur = 0;
+                // 砲身
+                ctx.fillStyle = '#666';
+                ctx.save();
+                ctx.translate(trap.x, trap.y);
+                ctx.rotate(trap.angle);
+                ctx.fillRect(0, -5, 25, 10);
+                ctx.restore();
+                break;
+                
+            case TRAP_TYPES.RISING_LAVA:
+                if (lavaY < GAME_HEIGHT) {
+                    const grad = ctx.createLinearGradient(0, lavaY, 0, GAME_HEIGHT);
+                    grad.addColorStop(0, '#ff4400');
+                    grad.addColorStop(0.3, '#ff2200');
+                    grad.addColorStop(1, '#aa0000');
+                    ctx.fillStyle = grad;
+                    ctx.fillRect(0, lavaY, GAME_WIDTH, GAME_HEIGHT - lavaY);
+                    // 泡
+                    ctx.fillStyle = '#ffaa00';
+                    for (let i = 0; i < 10; i++) {
+                        const bx = (gameTime * 2 + i * 80) % GAME_WIDTH;
+                        const by = lavaY + Math.sin(gameTime * 0.1 + i) * 5 + 10;
+                        ctx.beginPath();
+                        ctx.arc(bx, by, 3 + Math.sin(gameTime * 0.2 + i) * 2, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+                break;
+                
+            case TRAP_TYPES.METEOR_SHOWER:
+                for (const m of trap.meteors) {
+                    ctx.fillStyle = '#ff6600';
+                    ctx.shadowColor = '#ff4400';
+                    ctx.shadowBlur = 10;
+                    ctx.beginPath();
+                    ctx.arc(m.x, m.y, m.size, 0, Math.PI * 2);
+                    ctx.fill();
+                    // 尾
+                    ctx.strokeStyle = '#ffaa00';
+                    ctx.lineWidth = m.size * 0.5;
+                    ctx.beginPath();
+                    ctx.moveTo(m.x, m.y);
+                    ctx.lineTo(m.x - m.vx * 3, m.y - m.vy * 3);
+                    ctx.stroke();
+                    ctx.shadowBlur = 0;
+                }
+                break;
+                
+            case TRAP_TYPES.SHADOW_CLONE:
+                if (trap.active && trap.currentPos) {
+                    ctx.globalAlpha = 0.5;
+                    ctx.fillStyle = '#aa00aa';
+                    ctx.fillRect(trap.currentPos.x + 4, trap.currentPos.y + 4, player.w - 8, player.h - 8);
+                    ctx.globalAlpha = 1;
+                }
+                break;
+                
+            case TRAP_TYPES.HOMING_MISSILE:
+                ctx.fillStyle = '#440000';
+                ctx.beginPath();
+                ctx.arc(trap.x, trap.y, 15, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#ff0000';
+                ctx.beginPath();
+                ctx.arc(trap.x, trap.y, 8, 0, Math.PI * 2);
+                ctx.fill();
+                break;
+                
+            case TRAP_TYPES.REFLECT_BALL:
+                if (trap.active) {
+                    ctx.fillStyle = '#00aaaa';
+                    ctx.shadowColor = '#00ffff';
+                    ctx.shadowBlur = 10;
+                    ctx.beginPath();
+                    ctx.arc(trap.currentX, trap.currentY, trap.radius, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.shadowBlur = 0;
+                    // 軌跡の点線
+                    ctx.strokeStyle = 'rgba(0, 255, 255, 0.3)';
+                    ctx.lineWidth = 1;
+                    ctx.setLineDash([3, 3]);
+                    ctx.beginPath();
+                    ctx.moveTo(trap.currentX, trap.currentY);
+                    ctx.lineTo(trap.currentX - trap.currentVx * 5, trap.currentY - trap.currentVy * 5);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                }
+                break;
+                
+            case TRAP_TYPES.GRAVITY_WELL:
+                ctx.fillStyle = `rgba(128, 0, 128, ${0.2 + Math.sin(gameTime * 0.1) * 0.1})`;
+                ctx.beginPath();
+                ctx.arc(trap.x, trap.y, trap.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#aa00aa';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(trap.x, trap.y, trap.radius, 0, Math.PI * 2);
+                ctx.stroke();
+                // 中心
+                ctx.fillStyle = '#ff00ff';
+                ctx.beginPath();
+                ctx.arc(trap.x, trap.y, 8, 0, Math.PI * 2);
+                ctx.fill();
+                break;
+        }
+    }
+    
+    // ミサイルの描画
+    for (const p of activeProjectiles) {
+        if (p.type === 'missile') {
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            ctx.rotate(p.angle);
+            // 本体
+            ctx.fillStyle = '#aa0000';
+            ctx.fillRect(-15, -6, 30, 12);
+            // 先端
+            ctx.fillStyle = '#ff0000';
+            ctx.beginPath();
+            ctx.moveTo(15, 0);
+            ctx.lineTo(20, -6);
+            ctx.lineTo(20, 6);
+            ctx.fill();
+            // 炎
+            ctx.fillStyle = '#ffaa00';
+            ctx.beginPath();
+            ctx.moveTo(-15, 0);
+            ctx.lineTo(-25 - Math.random() * 5, -4);
+            ctx.lineTo(-25 - Math.random() * 5, 4);
+            ctx.fill();
+            ctx.restore();
+        }
+    }
+}
+
+function drawSpikes(x, y, width, direction) {
+    const spikeWidth = 16;
+    const spikeCount = Math.floor(width / spikeWidth);
+    ctx.fillStyle = '#aa0000';
+    for (let i = 0; i < spikeCount; i++) {
+        const sx = x + i * spikeWidth;
+        ctx.beginPath();
+        if (direction === 'up') { ctx.moveTo(sx, y + 16); ctx.lineTo(sx + spikeWidth/2, y); ctx.lineTo(sx + spikeWidth, y + 16); }
+        else { ctx.moveTo(sx, y); ctx.lineTo(sx + spikeWidth/2, y + 16); ctx.lineTo(sx + spikeWidth, y); }
+        ctx.fill();
+    }
+    ctx.fillStyle = '#ff4444';
+    for (let i = 0; i < spikeCount; i++) {
+        const sx = x + i * spikeWidth;
+        ctx.beginPath();
+        if (direction === 'up') { ctx.moveTo(sx + 3, y + 16); ctx.lineTo(sx + spikeWidth/2, y + 4); ctx.lineTo(sx + spikeWidth/2 + 2, y + 16); }
+        else { ctx.moveTo(sx + 3, y); ctx.lineTo(sx + spikeWidth/2, y + 12); ctx.lineTo(sx + spikeWidth/2 + 2, y); }
+        ctx.fill();
+    }
+}
+
+function drawSpikesVertical(x, y, height, direction) {
+    const spikeHeight = 16;
+    const spikeCount = Math.floor(height / spikeHeight);
+    ctx.fillStyle = '#aa0000';
+    for (let i = 0; i < spikeCount; i++) {
+        const sy = y + i * spikeHeight;
+        ctx.beginPath();
+        if (direction === 'left') { ctx.moveTo(x + 16, sy); ctx.lineTo(x, sy + spikeHeight/2); ctx.lineTo(x + 16, sy + spikeHeight); }
+        else { ctx.moveTo(x, sy); ctx.lineTo(x + 16, sy + spikeHeight/2); ctx.lineTo(x, sy + spikeHeight); }
+        ctx.fill();
+    }
+}
+
+// ============================================
+// レベルリセット
+// ============================================
+function resetLevel() {
+    const lvl = levels[currentLevel];
+    if (!lvl) return;
+    
+    player.x = lvl.spawnX; player.y = lvl.spawnY;
+    player.vx = 0; player.vy = 0; player.dead = false; player.onGround = false;
+    player.doubleJump = true; player.dashCooldown = 0; player.dashing = false;
+    player.invincible = 0; player.jumpHeld = false;
+    player.onIce = false; player.inSlowZone = false; player.inSpeedZone = false; player.inDarkZone = false;
+    
+    bloodParticles = []; sparkParticles = []; textParticles = [];
+    trailParticles = []; particles = []; screenShake = 0; slowMotion = 1; flashEffect = 0;
+    
+    initTraps();
+    
+    keysPressed = {}; prevTouchJump = false; prevTouchDash = false;
+}
+
+function createTextParticle(x, y, text, color = '#fff') {
+    textParticles.push({ x, y, text, color, vy: -2, life: 60, size: 16 });
+}
+
+function killPlayer() {
+    if (player.dead || player.invincible > 0) return;
+    player.dead = true; deathCount++; saveData.totalDeaths++; deathTimer = 0;
+    gameState = 'dead'; slowMotion = 0.3; screenShake = 0;
+    
+    for (let i = 0; i < 60; i++) {
+        const a = Math.random() * Math.PI * 2, s = Math.random() * 15 + 3;
+        bloodParticles.push({
+            x: player.x + player.w / 2, y: player.y + player.h / 2,
+            vx: Math.cos(a) * s, vy: Math.sin(a) * s - 5,
+            life: 80 + Math.random() * 80, size: 2 + Math.random() * 8,
+            color: Math.random() > 0.3 ? '#aa00ff' : '#ff00ff', gravity: 0.4
+        });
+    }
+    for (let i = 0; i < 20; i++) {
+        sparkParticles.push({
+            x: player.x + player.w / 2, y: player.y + player.h / 2,
+            vx: (Math.random() - 0.5) * 20, vy: (Math.random() - 0.5) * 20,
+            life: 20 + Math.random() * 20, color: '#ffff00'
+        });
+    }
+    createTextParticle(player.x, player.y - 20, 'BANISHED!', '#ff00ff');
+}
+
+function rectCollision(a, b) {
+    return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+// ============================================
+// キー入力
+// ============================================
+document.addEventListener('keydown', e => {
+    if (listeningButton) return;
+    if (!keys[e.code]) keysPressed[e.code] = true;
+    keys[e.code] = true;
+    
+    if (e.code === 'Escape') {
+        if (gameState === 'options') closeOptions();
+        else if (gameState === 'playing' || gameState === 'dead') openOptions();
+        e.preventDefault(); return;
+    }
+    
+    if (gameState === 'dead' && deathTimer > 30) {
+        gameState = 'playing'; resetLevel(); e.preventDefault(); return;
+    }
+    
+    if (gameState === 'title') {
+        if (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyZ') {
+            gameState = 'stageSelect'; stageSelectPage = 0; selectedStage = findFirstUnlockedStage();
+        }
+        if (e.code === 'Backspace') backToMainMenu();
+        e.preventDefault(); return;
+    }
+    
+    if (gameState === 'stageSelect') {
+        const cols = 5;
+        if (e.code === 'ArrowLeft') { selectedStage = Math.max(0, selectedStage - 1); stageSelectPage = Math.floor(selectedStage / STAGES_PER_PAGE); }
+        else if (e.code === 'ArrowRight') { selectedStage = Math.min(TOTAL_STAGES - 1, selectedStage + 1); stageSelectPage = Math.floor(selectedStage / STAGES_PER_PAGE); }
+        else if (e.code === 'ArrowUp') { selectedStage = Math.max(0, selectedStage - cols); stageSelectPage = Math.floor(selectedStage / STAGES_PER_PAGE); }
+        else if (e.code === 'ArrowDown') { selectedStage = Math.min(TOTAL_STAGES - 1, selectedStage + cols); stageSelectPage = Math.floor(selectedStage / STAGES_PER_PAGE); }
+        else if (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyZ') {
+            if (isStageUnlocked(selectedStage)) { currentLevel = selectedStage; deathCount = 0; gameState = 'playing'; resetLevel(); }
+        }
+        else if (e.code === 'Escape' || e.code === 'Backspace') { gameState = 'title'; }
+        e.preventDefault(); return;
+    }
+    
+    if (gameState === 'clear' && clearTimer > 60) { backToMainMenu(); e.preventDefault(); return; }
+    
+    if (e.code === keyBindings.restart && (gameState === 'playing' || gameState === 'dead')) {
+        gameState = 'playing'; resetLevel();
+    }
+    e.preventDefault();
+});
+
+document.addEventListener('keyup', e => { keys[e.code] = false; });
+
+canvas.addEventListener('click', e => {
+    if (isMobile) return;
+    const rect = canvas.getBoundingClientRect();
+    const clickX = (e.clientX - rect.left) / rect.width * GAME_WIDTH;
+    const clickY = (e.clientY - rect.top) / rect.height * GAME_HEIGHT;
+    
+    if (gameState === 'title') {
+        if (clickX >= GAME_WIDTH - 150 && clickX <= GAME_WIDTH - 20 && clickY >= 20 && clickY <= 60) { backToMainMenu(); return; }
+        gameState = 'stageSelect'; stageSelectPage = 0; selectedStage = findFirstUnlockedStage(); return;
+    }
+    
+    if (gameState === 'stageSelect') {
+        if (clickX >= 20 && clickX <= 100 && clickY >= 20 && clickY <= 60) { gameState = 'title'; return; }
+        const startX = 100, startY = 150, btnW = 120, btnH = 60, cols = 5;
+        for (let i = 0; i < STAGES_PER_PAGE; i++) {
+            const stageNum = stageSelectPage * STAGES_PER_PAGE + i;
+            if (stageNum >= TOTAL_STAGES) break;
+            const col = i % cols, row = Math.floor(i / cols);
+            const bx = startX + col * (btnW + 20), by = startY + row * (btnH + 20);
+            if (clickX >= bx && clickX <= bx + btnW && clickY >= by && clickY <= by + btnH) {
+                if (isStageUnlocked(stageNum)) { currentLevel = stageNum; deathCount = 0; gameState = 'playing'; resetLevel(); }
+                return;
+            }
+        }
+        if (clickY > 450 && clickY < 500) {
+            if (clickX < GAME_WIDTH / 2 && stageSelectPage > 0) { stageSelectPage--; selectedStage = stageSelectPage * STAGES_PER_PAGE; }
+            else if (clickX >= GAME_WIDTH / 2 && (stageSelectPage + 1) * STAGES_PER_PAGE < TOTAL_STAGES) { stageSelectPage++; selectedStage = stageSelectPage * STAGES_PER_PAGE; }
+        }
+        return;
+    }
+    
+    if (gameState === 'clear' && clearTimer > 60) { backToMainMenu(); }
+});
+
+canvas.addEventListener('touchstart', e => {
+    const rect = canvas.getBoundingClientRect();
+    const touch = e.touches[0];
+    const touchX = (touch.clientX - rect.left) / rect.width * GAME_WIDTH;
+    const touchY = (touch.clientY - rect.top) / rect.height * GAME_HEIGHT;
+    
+    if (gameState === 'title') {
+        if (touchX >= GAME_WIDTH - 150 && touchY <= 80) { backToMainMenu(); return; }
+        gameState = 'stageSelect'; stageSelectPage = 0; selectedStage = findFirstUnlockedStage(); return;
+    }
+    
+    if (gameState === 'stageSelect') { handleStageSelectTouch(touchX, touchY); return; }
+    
+    if (gameState === 'dead' && deathTimer > 30) {
+        const relativeY = touchY / GAME_HEIGHT;
+        if (relativeY < 0.2) { gameState = 'title'; currentLevel = 0; stageSelectPage = 0; }
+        else { gameState = 'playing'; resetLevel(); }
+        return;
+    }
+    
+    if (gameState === 'clear' && clearTimer > 60) { backToMainMenu(); }
+});
+
+function handleStageSelectTouch(touchX, touchY) {
+    if (touchX < 100 && touchY < 80) { gameState = 'title'; return; }
+    const startX = 100, startY = 150, btnW = 120, btnH = 60, cols = 5;
+    for (let i = 0; i < STAGES_PER_PAGE; i++) {
+        const stageNum = stageSelectPage * STAGES_PER_PAGE + i;
+        if (stageNum >= TOTAL_STAGES) break;
+        const col = i % cols, row = Math.floor(i / cols);
+        const bx = startX + col * (btnW + 20), by = startY + row * (btnH + 20);
+        if (touchX >= bx && touchX <= bx + btnW && touchY >= by && touchY <= by + btnH) {
+            if (isStageUnlocked(stageNum)) { currentLevel = stageNum; deathCount = 0; gameState = 'playing'; resetLevel(); }
+            return;
+        }
+    }
+    if (touchY > 450) {
+        if (touchX < GAME_WIDTH / 2 && stageSelectPage > 0) { stageSelectPage--; }
+        else if (touchX >= GAME_WIDTH / 2 && (stageSelectPage + 1) * STAGES_PER_PAGE < TOTAL_STAGES) { stageSelectPage++; }
+    }
+}
+
+function isStageUnlocked(stageNum) { return stageNum === 0 || saveData.clearedStages.includes(stageNum - 1); }
+function findFirstUnlockedStage() { for (let i = 0; i < TOTAL_STAGES; i++) { if (!saveData.clearedStages.includes(i)) return i; } return 0; }
+
+function isActionPressed(a) {
+    switch(a) {
+        case 'left': return (isMobile && touchState.stick.dx < -0.3) || keys[keyBindings.left] || keys['ArrowLeft'];
+        case 'right': return (isMobile && touchState.stick.dx > 0.3) || keys[keyBindings.right] || keys['ArrowRight'];
+        case 'jump': return (isMobile && touchState.jump) || keys[keyBindings.jump] || keys['KeyZ'] || keys['ArrowUp'];
+        case 'dash': return (isMobile && touchState.dash) || keys[keyBindings.dash] || keys['ShiftLeft'] || keys['ShiftRight'];
+    } return false;
+}
+function isActionJustPressed(a) {
+    switch(a) {
+        case 'dash': if (isMobile && touchState.dash && !prevTouchDash) return true; return keysPressed[keyBindings.dash] || keysPressed['ShiftLeft'] || keysPressed['ShiftRight'];
+        case 'jump': if (isMobile && touchState.jump && !prevTouchJump) return true; return keysPressed[keyBindings.jump] || keysPressed['KeyZ'] || keysPressed['ArrowUp'];
+    } return false;
+}
+function clearKeysPressed() { keysPressed = {}; }
+
+// ============================================
+// メインアップデート
+// ============================================
+function update() {
+    gameTime++;
+    if (slowMotion < 1) slowMotion = Math.min(1, slowMotion + 0.02);
+    
+    if (gameState === 'dead') { deathTimer++; updateParticles(); return; }
+    if (gameState === 'clear') { clearTimer++; updateParticles(); return; }
+    if (gameState !== 'playing') return;
+
+    const lvl = levels[currentLevel];
+    if (!lvl) return;
+
+    updateTraps();
+
+    // 軌跡
+    if (Math.abs(player.vx) > 0 || Math.abs(player.vy) > 2) {
+        trailParticles.push({ 
+            x: player.x + player.w / 2, y: player.y + player.h / 2, 
+            size: player.dashing ? 12 : 6, life: player.dashing ? 20 : 10, 
+            color: player.dashing ? '#ff6600' : '#aa00ff88' 
+        });
+    }
+
+    player.wingFrame += 0.2;
+    if (player.invincible > 0) player.invincible--;
+    if (player.dashCooldown > 0) player.dashCooldown--;
+
+    // 速度補正
+    let speedMult = 1;
+    if (player.inSlowZone) speedMult = 0.5;
+    if (player.inSpeedZone) speedMult = 1.8;
+
+    // 移動
+    if (!player.dashing) {
+        if (player.onIce) {
+            // 氷の上は慣性
+            if (isActionPressed('left')) { player.vx -= 0.3 * speedMult; player.facing = -1; }
+            if (isActionPressed('right')) { player.vx += 0.3 * speedMult; player.facing = 1; }
+            player.vx *= 0.98;
+            if (Math.abs(player.vx) > player.speed * 1.5) player.vx = Math.sign(player.vx) * player.speed * 1.5;
+        } else {
+            player.vx = 0;
+            if (isActionPressed('left')) { player.vx = -player.speed * speedMult; player.facing = -1; }
+            if (isActionPressed('right')) { player.vx = player.speed * speedMult; player.facing = 1; }
+        }
+    }
+
+    // ダッシュ
+    if (isActionJustPressed('dash') && player.dashCooldown <= 0 && !player.dashing) {
+        player.dashing = true; player.dashTime = 8; player.dashCooldown = 45;
+        player.vx = player.facing * 15 * speedMult; player.vy = 0; player.invincible = 10;
+        for (let i = 0; i < 15; i++) particles.push({
+            x: player.x + player.w / 2, y: player.y + player.h / 2,
+            vx: -player.facing * (Math.random() * 8 + 2), vy: (Math.random() - 0.5) * 4,
+            life: 20, size: 4 + Math.random() * 4, color: ['#ff6600', '#ff4400', '#ffaa00'][Math.floor(Math.random() * 3)], gravity: 0
+        });
+    }
+    if (player.dashing) { player.dashTime--; if (player.dashTime <= 0) { player.dashing = false; player.vx = player.facing * player.speed * 0.5; } }
+
+    // ジャンプ
+    const jumpKey = isActionPressed('jump');
+    if (jumpKey && !player.jumpHeld) {
+        if (player.onGround) {
+            player.vy = player.jumpForce * speedMult; player.onGround = false;
+            for (let i = 0; i < 8; i++) particles.push({
+                x: player.x + player.w / 2 + (Math.random() - 0.5) * 15, y: player.y + player.h,
+                vx: (Math.random() - 0.5) * 4, vy: Math.random() * 3, life: 15, size: 3 + Math.random() * 2, color: '#aa00ff', gravity: 0.1
+            });
+        } else if (player.doubleJump) {
+            player.vy = player.jumpForce * 0.9 * speedMult; player.doubleJump = false;
+            for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; particles.push({ x: player.x + player.w / 2, y: player.y + player.h / 2, vx: Math.cos(a) * 5, vy: Math.sin(a) * 5, life: 25, size: 4, color: '#ff00ff', gravity: 0 }); }
+        }
+        player.jumpHeld = true;
+    }
+    if (!jumpKey) player.jumpHeld = false;
+    if (!jumpKey && player.vy < -2 && !player.dashing) player.vy = -2;
+    if (!player.dashing) { player.vy += 0.5; if (player.vy > 14) player.vy = 14; }
+
+    // 横移動
+    player.x += player.vx * slowMotion;
+    const allPlatforms = [...lvl.platforms, ...getTrapPlatforms()];
+    for (const p of allPlatforms) {
+        if (rectCollision(player, p)) {
+            if (player.vx > 0) player.x = p.x - player.w;
+            else if (player.vx < 0) player.x = p.x + p.w;
+            if (player.dashing) player.dashing = false;
+        }
+    }
+
+    // 縦移動
+    player.y += player.vy * slowMotion;
+    player.onGround = false;
+    for (const p of allPlatforms) {
+        if (rectCollision(player, p)) {
+            if (player.vy > 0) { player.y = p.y - player.h; player.vy = 0; player.onGround = true; player.doubleJump = true; }
+            else if (player.vy < 0) { player.y = p.y + p.h; player.vy = 0; }
+        }
+    }
+
+    if (Math.abs(player.vx) > 0.1) player.runFrame += 0.3; else player.runFrame = 0;
+
+    // 画面外
+    if (player.y > GAME_HEIGHT + 50 || player.x < -50 || player.x > GAME_WIDTH + 50 || player.y < -100) {
+        killPlayer(); clearKeysPressed(); return;
+    }
+
+    // トラップ衝突
+    checkTrapCollisions();
+    if (player.dead) return;
+
+    // ゴール
+    if (rectCollision(player, { x: lvl.exitX, y: lvl.exitY, w: 30, h: 36 })) {
+        if (!saveData.clearedStages.includes(currentLevel)) saveData.clearedStages.push(currentLevel);
+        if (!saveData.bestDeaths[currentLevel] || deathCount < saveData.bestDeaths[currentLevel]) saveData.bestDeaths[currentLevel] = deathCount;
+        saveSaveData();
+        
+        currentLevel++;
+        if (currentLevel >= TOTAL_STAGES) {
+            gameState = 'clear'; clearTimer = 0;
+            for (let i = 0; i < 200; i++) particles.push({
+                x: player.x + player.w / 2, y: player.y + player.h / 2,
+                vx: (Math.random() - 0.5) * 20, vy: (Math.random() - 0.5) * 20,
+                life: 150 + Math.random() * 100, size: 2 + Math.random() * 8,
+                color: ['#ff0', '#f0f', '#ff6600', '#aa00ff', '#ff0000', '#fff'][Math.floor(Math.random() * 6)], gravity: 0.03
+            });
+        } else { deathCount = 0; resetLevel(); }
+    }
+
+    if (screenShake > 0) screenShake *= 0.9;
+    if (flashEffect > 0) flashEffect--;
+    updateParticles();
+    prevTouchJump = touchState.jump; prevTouchDash = touchState.dash;
+    clearKeysPressed();
+}
+
+function updateParticles() {
+    for (let i = bloodParticles.length - 1; i >= 0; i--) { const p = bloodParticles[i]; p.x += p.vx * slowMotion; p.y += p.vy * slowMotion; p.vy += p.gravity * slowMotion; p.vx *= 0.99; p.life--; if (p.life <= 0) bloodParticles.splice(i, 1); }
+    for (let i = particles.length - 1; i >= 0; i--) { const p = particles[i]; p.x += p.vx; p.y += p.vy; p.vy += p.gravity || 0; p.vx *= 0.98; p.life--; if (p.life <= 0) particles.splice(i, 1); }
+    for (let i = sparkParticles.length - 1; i >= 0; i--) { const p = sparkParticles[i]; p.x += p.vx; p.y += p.vy; p.vx *= 0.9; p.vy *= 0.9; p.life--; if (p.life <= 0) sparkParticles.splice(i, 1); }
+    for (let i = textParticles.length - 1; i >= 0; i--) { const p = textParticles[i]; p.y += p.vy; p.life--; if (p.life <= 0) textParticles.splice(i, 1); }
+    for (let i = trailParticles.length - 1; i >= 0; i--) { const p = trailParticles[i]; p.life--; p.size *= 0.9; if (p.life <= 0) trailParticles.splice(i, 1); }
+    for (const s of backgroundStars) { s.twinkle += 0.05; s.y += s.speed; if (s.y > GAME_HEIGHT) { s.y = 0; s.x = Math.random() * GAME_WIDTH; } }
+}
+
+// ============================================
+// 描画
+// ============================================
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.save();
+    ctx.scale(scaleX, scaleY);
+    
+    if (screenShake > 0.5 && gameState !== 'dead') {
+        ctx.translate((Math.random() - 0.5) * screenShake * 2, (Math.random() - 0.5) * screenShake * 2);
+    }
+
+    const lvl = levels[currentLevel] || levels[0];
+    
+    // 背景
+    const bgColor = lvl.mode === 'EXTREME' ? '#1a0010' : (lvl.mode === 'HARD' ? '#1a1000' : '#0a0a1a');
+    const g = ctx.createLinearGradient(0, 0, 0, GAME_HEIGHT);
+    g.addColorStop(0, lvl.mode === 'EXTREME' ? '#200020' : (lvl.mode === 'HARD' ? '#201500' : '#1a0020'));
+    g.addColorStop(0.5, bgColor);
+    g.addColorStop(1, '#000010');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+    
+    // 星
+    for (const s of backgroundStars) {
+        ctx.fillStyle = s.color;
+        ctx.globalAlpha = 0.4 + Math.sin(s.twinkle) * 0.3;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
+        ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    if (gameState === 'title') { drawTitle(); ctx.restore(); drawTouchControls(); return; }
+    if (gameState === 'stageSelect') { drawStageSelect(); ctx.restore(); drawTouchControls(); return; }
+    if (gameState === 'clear') { drawClear(); ctx.restore(); drawTouchControls(); return; }
+
+    // グリッド
+    ctx.strokeStyle = 'rgba(136,0,255,0.03)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i < GAME_WIDTH; i += 32) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, GAME_HEIGHT); ctx.stroke(); }
+    for (let i = 0; i < GAME_HEIGHT; i += 32) { ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(GAME_WIDTH, i); ctx.stroke(); }
+
+    // 軌跡
+    for (const p of trailParticles) { ctx.fillStyle = p.color; ctx.globalAlpha = p.life / 20; ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill(); }
+    ctx.globalAlpha = 1;
+
+    // プラットフォーム
+    for (const p of lvl.platforms) drawPlatform(p);
+    
+    // トラップ
+    drawTraps();
+    
+    // 出口
+    drawExit(lvl.exitX, lvl.exitY);
+    
+    // プレイヤー
+    if (!player.dead) drawPlayer();
+
+    // 暗闘ゾーンの描画（プレイヤーの上に）
+    for (const trap of activeTraps) {
+        if (trap.type === TRAP_TYPES.DARK_ZONE && player.inDarkZone) {
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+                        // プレイヤー周辺だけ見える
+            ctx.save();
+            ctx.globalCompositeOperation = 'destination-out';
+            const gradient = ctx.createRadialGradient(
+                player.x + player.w/2, player.y + player.h/2, 0,
+                player.x + player.w/2, player.y + player.h/2, 80
+            );
+            gradient.addColorStop(0, 'rgba(0,0,0,1)');
+            gradient.addColorStop(0.7, 'rgba(0,0,0,0.8)');
+            gradient.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = gradient;
+            ctx.beginPath();
+            ctx.arc(player.x + player.w/2, player.y + player.h/2, 80, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+            break;
+        }
+    }
+
+    // パーティクル
+    for (const p of bloodParticles) {
+        ctx.fillStyle = p.color;
+        ctx.globalAlpha = Math.min(1, p.life / 30);
+        ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+    }
+    ctx.globalAlpha = 1;
+    
+    for (const p of particles) {
+        ctx.fillStyle = p.color;
+        ctx.globalAlpha = Math.min(1, p.life / 30);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size / 2, 0, Math.PI * 2);
+        ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    
+    for (const p of sparkParticles) {
+        ctx.strokeStyle = p.color;
+        ctx.globalAlpha = p.life / 20;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - p.vx * 3, p.y - p.vy * 3);
+        ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    
+    for (const p of textParticles) {
+        ctx.fillStyle = p.color;
+        ctx.globalAlpha = Math.min(1, p.life / 20);
+        ctx.font = `bold ${p.size}px monospace`;
+        ctx.textAlign = 'center';
+        ctx.shadowColor = '#000';
+        ctx.shadowBlur = 4;
+        ctx.fillText(p.text, p.x, p.y);
+        ctx.shadowBlur = 0;
+        ctx.textAlign = 'left';
+    }
+    ctx.globalAlpha = 1;
+    
+    if (flashEffect > 0) {
+        ctx.fillStyle = `rgba(170,0,255,${flashEffect / 20})`;
+        ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+    }
+
+    drawHUD();
+    if (gameState === 'dead') drawDeathScreen();
+    ctx.restore();
+    drawTouchControls();
+}
+
+function drawPlatform(p) {
+    const type = p.type || 'stone';
+    let c1, c2, c3;
+    switch (type) {
+        case 'hell': c1 = '#440044'; c2 = '#330033'; c3 = '#660066'; break;
+        case 'blink': c1 = '#4444aa'; c2 = '#3333aa'; c3 = '#6666cc'; break;
+        case 'ice': c1 = '#88ccff'; c2 = '#66aadd'; c3 = '#aaeeff'; break;
+        case 'rotating': c1 = '#6666aa'; c2 = '#5555aa'; c3 = '#8888cc'; break;
+        case 'stone': default: c1 = '#3d3d4d'; c2 = '#2d2d3d'; c3 = '#5d5d6d';
+    }
+    ctx.fillStyle = c1;
+    ctx.fillRect(p.x, p.y, p.w, p.h);
+    ctx.fillStyle = c3;
+    ctx.fillRect(p.x, p.y, p.w, 3);
+    ctx.strokeStyle = '#222';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(p.x, p.y, p.w, p.h);
+}
+
+function drawExit(x, y) {
+    const t = gameTime * 0.05;
+    for (let i = 3; i >= 0; i--) {
+        ctx.fillStyle = `rgba(170,0,255,${0.2 - i * 0.04})`;
+        ctx.beginPath();
+        ctx.arc(x + 15, y + 18, 22 + i * 8 + Math.sin(t + i) * 3, 0, Math.PI * 2);
+        ctx.fill();
+    }
+    const glow = Math.sin(t * 2) * 0.3 + 0.7;
+    ctx.fillStyle = `rgba(255,0,255,${glow})`;
+    ctx.shadowColor = '#ff00ff';
+    ctx.shadowBlur = 20;
+    ctx.beginPath();
+    ctx.arc(x + 15, y + 18, 15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffaaff';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.arc(x + 15, y + 18, 8 + i * 4, t * 2 + i, t * 2 + i + Math.PI);
+        ctx.stroke();
+    }
+    ctx.shadowBlur = 0;
+}
+
+function drawPlayer() {
+    const px = player.x, py = player.y, f = player.facing;
+    const animFrame = Math.floor(player.runFrame) % 4;
+    const bobY = player.onGround ? Math.sin(player.runFrame) * 1.5 : 0;
+    const wingBob = Math.sin(player.wingFrame) * 2;
+    
+    ctx.save();
+    ctx.translate(px + player.w / 2, py + player.h / 2);
+    if (f < 0) ctx.scale(-1, 1);
+    if (player.dashing) { ctx.globalAlpha = 0.8; ctx.scale(1.3, 0.8); }
+    ctx.translate(-(px + player.w / 2), -(py + player.h / 2));
+    if (player.invincible > 0 && Math.floor(player.invincible / 3) % 2 === 0) ctx.globalAlpha = 0.5;
+    
+    // スローゾーン時の青いオーラ
+    if (player.inSlowZone) {
+        ctx.fillStyle = 'rgba(0, 100, 255, 0.3)';
+        ctx.beginPath();
+        ctx.arc(px + player.w/2, py + player.h/2, 20, 0, Math.PI * 2);
+        ctx.fill();
+    }
+    // スピードゾーン時の赤いオーラ
+    if (player.inSpeedZone) {
+        ctx.fillStyle = 'rgba(255, 100, 0, 0.3)';
+        ctx.beginPath();
+        ctx.arc(px + player.w/2, py + player.h/2, 20, 0, Math.PI * 2);
+        ctx.fill();
+    }
+    
+    // 影
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.beginPath();
+    ctx.ellipse(px + player.w / 2, py + player.h + 2, 10, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    
+    // 翼
+    ctx.fillStyle = '#550077';
+    ctx.beginPath();
+    ctx.moveTo(px + 4, py + 10 + bobY);
+    ctx.lineTo(px - 4, py + 6 + bobY - wingBob);
+    ctx.lineTo(px - 2, py + 12 + bobY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(px + 4, py + 12 + bobY);
+    ctx.lineTo(px - 6, py + 10 + bobY - wingBob * 0.5);
+    ctx.lineTo(px - 2, py + 14 + bobY);
+    ctx.closePath();
+    ctx.fill();
+    
+    // 尻尾
+    ctx.fillStyle = '#8800aa';
+    ctx.beginPath();
+    ctx.moveTo(px + 2, py + 16 + bobY);
+    ctx.lineTo(px - 6, py + 14 + bobY + Math.sin(player.runFrame) * 2);
+    ctx.lineTo(px - 4, py + 18 + bobY + Math.sin(player.runFrame) * 2);
+    ctx.closePath();
+    ctx.fill();
+    const tailTipX = px - 8;
+    const tailTipY = py + 14 + bobY + Math.sin(player.runFrame) * 2;
+    ctx.fillStyle = '#ff0000';
+    ctx.beginPath();
+    ctx.moveTo(tailTipX, tailTipY);
+    ctx.lineTo(tailTipX - 4, tailTipY - 3);
+    ctx.lineTo(tailTipX - 4, tailTipY + 3);
+    ctx.closePath();
+    ctx.fill();
+    
+    // 足
+    const legOffset = player.onGround ? (animFrame === 1 || animFrame === 3 ? 2 : 0) : 1;
+    ctx.fillStyle = '#550077';
+    ctx.fillRect(px + 6 - legOffset, py + 18 + bobY, 4, 5);
+    ctx.fillRect(px + 12 + legOffset, py + 18 + bobY, 4, 5);
+    ctx.fillStyle = '#ff4400';
+    ctx.fillRect(px + 6 - legOffset, py + 22 + bobY, 4, 2);
+    ctx.fillRect(px + 12 + legOffset, py + 22 + bobY, 4, 2);
+    
+    // 体
+    ctx.fillStyle = '#8800aa';
+    ctx.fillRect(px + 4, py + 8 + bobY, 14, 11);
+    ctx.fillStyle = '#aa22cc';
+    ctx.fillRect(px + 6, py + 10 + bobY, 10, 7);
+    
+    // 頭
+    ctx.fillStyle = '#8800aa';
+    ctx.fillRect(px + 4, py + 2 + bobY, 14, 8);
+    ctx.fillStyle = '#aa22cc';
+    ctx.fillRect(px + 6, py + 4 + bobY, 10, 5);
+    
+    // 角
+    ctx.fillStyle = '#ffcc00';
+    ctx.beginPath();
+    ctx.moveTo(px + 4, py + 4 + bobY);
+    ctx.lineTo(px + 2, py - 2 + bobY);
+    ctx.lineTo(px + 6, py + 2 + bobY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(px + 16, py + 4 + bobY);
+    ctx.lineTo(px + 20, py - 2 + bobY);
+    ctx.lineTo(px + 14, py + 2 + bobY);
+    ctx.closePath();
+    ctx.fill();
+    
+    // 目
+    ctx.fillStyle = '#ff0000';
+    ctx.shadowColor = '#ff0000';
+    ctx.shadowBlur = 6;
+    ctx.fillRect(px + 12, py + 5 + bobY, 3, 3);
+    ctx.fillRect(px + 16, py + 5 + bobY, 3, 3);
+    ctx.shadowBlur = 0;
+    
+    // 牙
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(px + 13, py + 8 + bobY, 2, 1);
+    ctx.fillRect(px + 16, py + 8 + bobY, 2, 1);
+    
+    // ダッシュエフェクト
+    if (player.dashing) {
+        ctx.fillStyle = '#ff6600';
+        ctx.globalAlpha = 0.8;
+        for (let i = 0; i < 3; i++) {
+            const flameX = px - 5 - i * 6;
+            const flameY = py + 10 + bobY + Math.sin(gameTime * 0.5 + i) * 3;
+            ctx.beginPath();
+            ctx.arc(flameX, flameY, 5 - i, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+    
+    ctx.restore();
+}
+
+function drawHUD() {
+    const lvl = levels[currentLevel];
+    if (!lvl) return;
+    
+    ctx.fillStyle = '#ff00ff';
+    ctx.font = 'bold 16px monospace';
+    ctx.fillText('💀', 10, 22);
+    ctx.fillStyle = '#fff';
+    ctx.fillText(` ${deathCount}`, 30, 22);
+    
+    ctx.fillStyle = '#aaa';
+    ctx.font = '12px monospace';
+    ctx.fillText(`STAGE ${currentLevel + 1}/${TOTAL_STAGES}`, 10, 42);
+    
+    ctx.fillStyle = getModeColor(lvl.mode);
+    ctx.font = 'bold 14px monospace';
+    ctx.fillText(`[${lvl.mode}]`, 10, 60);
+    
+    ctx.fillStyle = '#aa00ff';
+    ctx.fillText(lvl.name, 90, 60);
+    
+    const gaugeX = GAME_WIDTH - 70;
+    ctx.fillStyle = player.dashCooldown > 0 ? '#333' : '#ff6600';
+    ctx.fillRect(gaugeX, 10, 50, 8);
+    if (player.dashCooldown > 0) {
+        ctx.fillStyle = '#ff6600';
+        ctx.fillRect(gaugeX, 10, 50 * (1 - player.dashCooldown / 45), 8);
+    }
+    ctx.fillStyle = '#888';
+    ctx.font = '10px monospace';
+    ctx.fillText('DASH', gaugeX, 30);
+    
+    ctx.fillStyle = player.doubleJump ? '#ff00ff' : '#333';
+    ctx.fillRect(gaugeX, 40, 50, 8);
+    ctx.fillStyle = '#888';
+    ctx.fillText('WING', gaugeX, 60);
+    
+    if (!isMobile) {
+        ctx.fillStyle = '#666';
+        ctx.fillText('ESC: Options', gaugeX - 10, 80);
+    }
+    
+    // ゾーン表示
+    if (player.inSlowZone) {
+        ctx.fillStyle = '#0066ff';
+        ctx.font = 'bold 12px monospace';
+        ctx.fillText('⏱ SLOW', GAME_WIDTH / 2 - 30, 25);
+    }
+    if (player.inSpeedZone) {
+        ctx.fillStyle = '#ff6600';
+        ctx.font = 'bold 12px monospace';
+        ctx.fillText('⚡ FAST', GAME_WIDTH / 2 - 30, 25);
+    }
+    if (player.onIce) {
+        ctx.fillStyle = '#88ccff';
+        ctx.font = 'bold 12px monospace';
+        ctx.fillText('❄ ICE', GAME_WIDTH / 2 - 25, 25);
+    }
+}
+
+function drawDeathScreen() {
+    ctx.fillStyle = `rgba(50,0,50,${Math.min(0.6, deathTimer / 60)})`;
+    ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+    
+    if (deathTimer > 30) {
+        if (isMobile) {
+            ctx.fillStyle = 'rgba(100,50,100,0.8)';
+            ctx.fillRect(GAME_WIDTH / 2 - 100, 30, 200, 50);
+            ctx.strokeStyle = '#ff00ff';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(GAME_WIDTH / 2 - 100, 30, 200, 50);
+            ctx.fillStyle = '#fff';
+            ctx.font = 'bold 16px monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText('RETURN TO MENU', GAME_WIDTH / 2, 62);
+        }
+        
+        ctx.fillStyle = '#ff00ff';
+        ctx.shadowColor = '#ff00ff';
+        ctx.shadowBlur = 30;
+        ctx.font = 'bold 48px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('BANISHED!', GAME_WIDTH / 2, GAME_HEIGHT / 2 - 50);
+        ctx.shadowBlur = 0;
+        
+        ctx.fillStyle = '#ffaaff';
+        ctx.font = '20px monospace';
+        ctx.fillText(`Death Count: ${deathCount}`, GAME_WIDTH / 2, GAME_HEIGHT / 2 + 10);
+        
+        if (Math.floor(gameTime / 30) % 2 === 0) {
+            ctx.fillStyle = '#fff';
+            ctx.font = '16px monospace';
+            ctx.fillText(isMobile ? 'Tap anywhere to retry' : 'Press any key to retry', GAME_WIDTH / 2, GAME_HEIGHT / 2 + 60);
+        }
+        ctx.textAlign = 'left';
+    }
+}
+
+function drawTitle() {
+    const t = gameTime * 0.02;
+    
+    for (let i = 0; i < 30; i++) {
+        ctx.fillStyle = `rgba(170,0,255,${0.1 + Math.sin(t + i) * 0.05})`;
+        ctx.beginPath();
+        ctx.arc(
+            Math.sin(t + i * 0.5) * GAME_WIDTH / 2 + GAME_WIDTH / 2,
+            Math.cos(t * 0.7 + i * 0.3) * GAME_HEIGHT / 2 + GAME_HEIGHT / 2,
+            3 + Math.sin(t + i) * 2, 0, Math.PI * 2
+        );
+        ctx.fill();
+    }
+    
+    ctx.fillStyle = '#442244';
+    ctx.fillRect(GAME_WIDTH - 140, 20, 120, 40);
+    ctx.strokeStyle = '#aa00ff';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(GAME_WIDTH - 140, 20, 120, 40);
+    ctx.fillStyle = '#fff';
+    ctx.font = '12px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('← MAIN MENU', GAME_WIDTH - 80, 45);
+    
+    ctx.textAlign = 'center';
+    ctx.save();
+    ctx.translate(GAME_WIDTH / 2, GAME_HEIGHT * 0.18);
+    ctx.rotate(Math.sin(t * 0.5) * 0.02);
+    ctx.fillStyle = '#aa00ff';
+    ctx.shadowColor = '#ff00ff';
+    ctx.shadowBlur = 30;
+    ctx.font = 'bold 36px monospace';
+    ctx.fillText(GAME_CONFIG.title, 0, 0);
+    ctx.shadowBlur = 0;
+    ctx.restore();
+    
+    ctx.fillStyle = '#ff66ff';
+    ctx.font = 'bold 18px monospace';
+    ctx.fillText(GAME_CONFIG.subtitle, GAME_WIDTH / 2, GAME_HEIGHT * 0.26);
+    
+    ctx.font = '12px monospace';
+    ctx.fillStyle = '#00ff00';
+    ctx.fillText('NORMAL: Stage 1-4', GAME_WIDTH / 2, GAME_HEIGHT * 0.33);
+    ctx.fillStyle = '#ffaa00';
+    ctx.fillText('HARD: Stage 5-12', GAME_WIDTH / 2, GAME_HEIGHT * 0.37);
+    ctx.fillStyle = '#ff0000';
+    ctx.fillText('EXTREME: Stage 13-20', GAME_WIDTH / 2, GAME_HEIGHT * 0.41);
+    
+    const clearedCount = saveData.clearedStages.length;
+    ctx.fillStyle = '#aaa';
+    ctx.fillText(`Cleared: ${clearedCount}/${TOTAL_STAGES}`, GAME_WIDTH / 2, GAME_HEIGHT * 0.47);
+    
+    drawTitleDemon(GAME_WIDTH / 2 - 15, GAME_HEIGHT * 0.52, t);
+    
+    if (Math.sin(t * 4) > 0) {
+        ctx.fillStyle = '#fff';
+        ctx.shadowColor = '#ff00ff';
+        ctx.shadowBlur = 10;
+        ctx.font = 'bold 16px monospace';
+        ctx.fillText(isMobile ? 'TAP TO START' : 'PRESS Z / SPACE / ENTER', GAME_WIDTH / 2, GAME_HEIGHT * 0.68);
+        ctx.shadowBlur = 0;
+    }
+    
+    ctx.fillStyle = '#888';
+    ctx.font = '12px monospace';
+    if (isMobile) {
+        ctx.fillText('Stick: Move | JUMP | DASH', GAME_WIDTH / 2, GAME_HEIGHT * 0.78);
+    } else {
+        ctx.fillText('Arrow Keys: Move | Z/Space: Jump | X/Shift: Dash', GAME_WIDTH / 2, GAME_HEIGHT * 0.78);
+        ctx.fillText('R: Restart | Esc: Options', GAME_WIDTH / 2, GAME_HEIGHT * 0.83);
+    }
+    
+    ctx.fillStyle = '#666';
+    ctx.font = '10px monospace';
+    ctx.fillText(`Total Deaths: ${saveData.totalDeaths}`, GAME_WIDTH / 2, GAME_HEIGHT * 0.92);
+    
+    ctx.textAlign = 'left';
+}
+
+function drawTitleDemon(x, y, t) {
+    const bobY = Math.sin(t * 3) * 3;
+    const wingBob = Math.sin(t * 5) * 4;
+    
+    ctx.fillStyle = '#550077';
+    ctx.beginPath();
+    ctx.moveTo(x + 4, y + 10 + bobY);
+    ctx.lineTo(x - 10, y + bobY - wingBob);
+    ctx.lineTo(x - 4, y + 14 + bobY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x + 26, y + 10 + bobY);
+    ctx.lineTo(x + 40, y + bobY - wingBob);
+    ctx.lineTo(x + 34, y + 14 + bobY);
+    ctx.closePath();
+    ctx.fill();
+    
+    ctx.fillStyle = '#8800aa';
+    ctx.fillRect(x + 4, y + 8 + bobY, 22, 16);
+    ctx.fillStyle = '#aa22cc';
+    ctx.fillRect(x + 8, y + 10 + bobY, 14, 10);
+    
+    ctx.fillStyle = '#8800aa';
+    ctx.fillRect(x + 6, y + bobY, 18, 10);
+    ctx.fillStyle = '#aa22cc';
+    ctx.fillRect(x + 8, y + 2 + bobY, 14, 6);
+    
+    ctx.fillStyle = '#ffcc00';
+    ctx.beginPath();
+    ctx.moveTo(x + 6, y + 2 + bobY);
+    ctx.lineTo(x + 2, y - 8 + bobY);
+    ctx.lineTo(x + 10, y + bobY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x + 24, y + 2 + bobY);
+    ctx.lineTo(x + 28, y - 8 + bobY);
+    ctx.lineTo(x + 20, y + bobY);
+    ctx.closePath();
+    ctx.fill();
+    
+    ctx.fillStyle = '#ff0000';
+    ctx.shadowColor = '#ff0000';
+    ctx.shadowBlur = 8;
+    ctx.fillRect(x + 12, y + 4 + bobY, 4, 4);
+    ctx.fillRect(x + 18, y + 4 + bobY, 4, 4);
+    ctx.shadowBlur = 0;
+    
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(x + 13, y + 8 + bobY, 2, 1);
+    ctx.fillRect(x + 17, y + 8 + bobY, 2, 1);
+}
+
+function drawStageSelect() {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#aa00ff';
+    ctx.font = 'bold 28px monospace';
+    ctx.fillText('STAGE SELECT', GAME_WIDTH / 2, 50);
+    
+    ctx.fillStyle = '#442244';
+    ctx.fillRect(20, 20, 80, 40);
+    ctx.strokeStyle = '#aa00ff';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(20, 20, 80, 40);
+    ctx.fillStyle = '#fff';
+    ctx.font = '14px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('< BACK', 60, 46);
+    
+    if (!isMobile) {
+        ctx.fillStyle = '#666';
+        ctx.font = '12px monospace';
+        ctx.fillText('Arrow Keys: Select | Z/Space/Enter: Start | Esc: Back', GAME_WIDTH / 2, 85);
+    }
+    
+    const pageMode = stageSelectPage === 0 ? 'NORMAL' : (stageSelectPage === 1 ? 'HARD' : 'EXTREME');
+    ctx.fillStyle = getModeColor(pageMode);
+    ctx.font = 'bold 16px monospace';
+    ctx.fillText(`[ ${pageMode} MODE ]`, GAME_WIDTH / 2, 115);
+    
+    const startX = 100, startY = 140, btnW = 120, btnH = 60, cols = 5;
+    
+    for (let i = 0; i < STAGES_PER_PAGE; i++) {
+        const stageNum = stageSelectPage * STAGES_PER_PAGE + i;
+        if (stageNum >= TOTAL_STAGES) break;
+        
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        const bx = startX + col * (btnW + 20);
+        const by = startY + row * (btnH + 20);
+        
+        const isCleared = saveData.clearedStages.includes(stageNum);
+        const isUnlocked = isStageUnlocked(stageNum);
+        const isSelected = (stageNum === selectedStage);
+        const stageMode = stageNum < 4 ? 'NORMAL' : (stageNum < 12 ? 'HARD' : 'EXTREME');
+        
+        if (isCleared) {
+            ctx.fillStyle = stageMode === 'EXTREME' ? '#442222' : (stageMode === 'HARD' ? '#443322' : '#224422');
+        } else if (isUnlocked) {
+            ctx.fillStyle = '#332244';
+        } else {
+            ctx.fillStyle = '#222';
+        }
+        ctx.fillRect(bx, by, btnW, btnH);
+        
+        if (!isMobile && isSelected) {
+            ctx.strokeStyle = '#ffcc00';
+            ctx.lineWidth = 4;
+        } else {
+            ctx.strokeStyle = isCleared ? getModeColor(stageMode) : (isUnlocked ? '#6644aa' : '#444');
+            ctx.lineWidth = 2;
+        }
+        ctx.strokeRect(bx, by, btnW, btnH);
+        
+        ctx.fillStyle = isUnlocked ? '#fff' : '#666';
+        ctx.font = 'bold 20px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`${stageNum + 1}`, bx + btnW / 2, by + 25);
+        
+        if (isUnlocked && levels[stageNum]) {
+            ctx.fillStyle = '#aaa';
+            ctx.font = '8px monospace';
+            const name = levels[stageNum].name.substring(0, 12);
+            ctx.fillText(name, bx + btnW / 2, by + 38);
+        }
+        
+        if (isCleared) {
+            ctx.fillStyle = getModeColor(stageMode);
+            ctx.font = '10px monospace';
+            ctx.fillText('✓ CLEAR', bx + btnW / 2, by + 50);
+            if (saveData.bestDeaths[stageNum] !== undefined) {
+                ctx.fillStyle = '#aaa';
+                ctx.font = '9px monospace';
+                ctx.fillText(`💀${saveData.bestDeaths[stageNum]}`, bx + btnW / 2, by + 58);
+            }
+        } else if (!isUnlocked) {
+            ctx.fillStyle = '#666';
+            ctx.font = '10px monospace';
+            ctx.fillText('🔒 LOCKED', bx + btnW / 2, by + 50);
+        }
+    }
+    
+    ctx.fillStyle = '#aaa';
+    ctx.font = '14px monospace';
+    ctx.textAlign = 'center';
+    const totalPages = Math.ceil(TOTAL_STAGES / STAGES_PER_PAGE);
+    ctx.fillText(`Page ${stageSelectPage + 1}/${totalPages}`, GAME_WIDTH / 2, 440);
+    
+    if (stageSelectPage > 0) {
+        ctx.fillStyle = '#fff';
+        ctx.fillText('< PREV', 150, 440);
+    }
+    if ((stageSelectPage + 1) * STAGES_PER_PAGE < TOTAL_STAGES) {
+        ctx.fillStyle = '#fff';
+        ctx.fillText('NEXT >', GAME_WIDTH - 150, 440);
+    }
+    
+    ctx.fillStyle = '#888';
+    ctx.font = '12px monospace';
+    ctx.fillText(`Total Deaths: ${saveData.totalDeaths}`, GAME_WIDTH / 2, 480);
+    
+    const normalCleared = saveData.clearedStages.filter(s => s < 4).length;
+    const hardCleared = saveData.clearedStages.filter(s => s >= 4 && s < 12).length;
+    const extremeCleared = saveData.clearedStages.filter(s => s >= 12).length;
+    
+    ctx.font = '10px monospace';
+    ctx.fillStyle = '#00ff00';
+    ctx.fillText(`NORMAL: ${normalCleared}/4`, GAME_WIDTH / 2 - 120, 510);
+    ctx.fillStyle = '#ffaa00';
+    ctx.fillText(`HARD: ${hardCleared}/8`, GAME_WIDTH / 2, 510);
+    ctx.fillStyle = '#ff0000';
+    ctx.fillText(`EXTREME: ${extremeCleared}/8`, GAME_WIDTH / 2 + 120, 510);
+    
+    ctx.textAlign = 'left';
+}
+
+function drawClear() {
+    const t = gameTime * 0.03;
+    
+    for (let i = 0; i < 60; i++) {
+        ctx.fillStyle = `hsla(${(t * 50 + i * 20) % 360},100%,50%,0.15)`;
+        ctx.beginPath();
+        ctx.arc(
+            Math.sin(t + i) * GAME_WIDTH * 0.47 + GAME_WIDTH / 2,
+            Math.cos(t * 0.8 + i * 0.5) * GAME_HEIGHT * 0.47 + GAME_HEIGHT / 2,
+            6 + Math.sin(t + i) * 4, 0, Math.PI * 2
+        );
+        ctx.fill();
+    }
+    
+    for (const p of particles) {
+        ctx.fillStyle = p.color;
+        ctx.globalAlpha = Math.min(1, p.life / 30);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    
+    ctx.textAlign = 'center';
+    
+    ctx.save();
+    ctx.translate(GAME_WIDTH / 2, GAME_HEIGHT * 0.12);
+    ctx.scale(1 + Math.sin(t * 2) * 0.05, 1 + Math.sin(t * 2) * 0.05);
+    ctx.fillStyle = '#ff00ff';
+    ctx.shadowColor = '#ff00ff';
+    ctx.shadowBlur = 40;
+    ctx.font = 'bold 40px monospace';
+    ctx.fillText('CONGRATULATIONS!', 0, 0);
+    ctx.shadowBlur = 0;
+    ctx.restore();
+    
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 28px monospace';
+    ctx.fillText('YOU ARE THE DEMON!', GAME_WIDTH / 2, GAME_HEIGHT * 0.22);
+    
+    drawTitleDemon(GAME_WIDTH / 2 - 15, GAME_HEIGHT * 0.30, t);
+    
+    ctx.fillStyle = '#aaa';
+    ctx.font = '18px monospace';
+    ctx.fillText(`Total Deaths: ${saveData.totalDeaths}`, GAME_WIDTH / 2, GAME_HEIGHT * 0.48);
+    
+    const rank = getRank(saveData.totalDeaths);
+    ctx.fillStyle = rank.color;
+    ctx.shadowColor = rank.color;
+    ctx.shadowBlur = 20;
+    ctx.font = 'bold 32px monospace';
+    ctx.fillText(`RANK: ${rank.name}`, GAME_WIDTH / 2, GAME_HEIGHT * 0.58);
+    ctx.shadowBlur = 0;
+    
+    ctx.fillStyle = '#888';
+    ctx.font = '14px monospace';
+    ctx.fillText('All 20 stages conquered!', GAME_WIDTH / 2, GAME_HEIGHT * 0.68);
+    
+    ctx.font = '12px monospace';
+    ctx.fillStyle = '#00ff00';
+    ctx.fillText('NORMAL: ✓', GAME_WIDTH / 2 - 100, GAME_HEIGHT * 0.74);
+    ctx.fillStyle = '#ffaa00';
+    ctx.fillText('HARD: ✓', GAME_WIDTH / 2, GAME_HEIGHT * 0.74);
+    ctx.fillStyle = '#ff0000';
+    ctx.fillText('EXTREME: ✓', GAME_WIDTH / 2 + 100, GAME_HEIGHT * 0.74);
+    
+    if (clearTimer > 60 && Math.sin(t * 4) > 0) {
+        ctx.fillStyle = '#fff';
+        ctx.font = '16px monospace';
+        ctx.fillText(
+            isMobile ? 'Tap to return to Main Menu' : 'Press any key to return to Main Menu',
+            GAME_WIDTH / 2, GAME_HEIGHT * 0.88
+        );
+    }
+    
+    ctx.textAlign = 'left';
+}
+
+// ============================================
+// ゲームループ
+// ============================================
+function gameLoop() {
+    gameSpeedAccum += GAME_SPEED;
+    while (gameSpeedAccum >= 1.0) {
+        update();
+        gameSpeedAccum -= 1.0;
+    }
+    draw();
+    requestAnimationFrame(gameLoop);
+}
+
+function init() {
+    loadKeyBindings();
+    loadSaveData();
+    resizeCanvas();
+    resetLevel();
+    gameLoop();
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+} else {
+    init();
+}
+</script>
+</body>
+</html>
